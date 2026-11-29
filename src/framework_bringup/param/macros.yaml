@@ -57,6 +57,10 @@ whitelist:
   - assist_waving_person
   - take_order
   - tell_order
+  - serve_order
+  - serve_order_tray
+  - serve_item
+  - see_customer
   - restaurant_round
   - dispose_rubbish
   - clean_the_table_round
@@ -585,7 +589,7 @@ macros:
       - {macro: note_look, args: {slot: "${slot}"}}
       - group: Fallback          # man or woman from the face (and the age if the guest did not say it): said in the report
         steps:
-          - {node: DescribeWithVLM, ports: {out_gender: "{${slot}_gender}", out_text: "{${slot}_vlm}"}}
+          - {node: DescribeWithVLM, ports: {scene: "true", out_gender: "{${slot}_gender}", out_text: "{${slot}_vlm}", out_where: "{${slot}_vwhere}", out_with: "{${slot}_with}"}}
           - {node: EstimateGender, ports: {out_value: "{${slot}_gender}"}}
           - {node: AlwaysSuccess}
       - group: Fallback          # the stable id of this guest (to describe them later against everyone seen) and where they are
@@ -614,6 +618,9 @@ macros:
       - {node: Speak, ports: {text: "I found {person} ${where}.", person: "{${slot}_name}", skip_if_unknown: "true"}}
       - {node: Speak, ports: {text: "Guest {person} was {detail}.", person: "{${slot}_name}", detail: "{${slot}_where}", skip_if_unknown: "true"}}
       - {node: Speak, ports: {text: "Just so you know, {person} is {detail}.", person: "{${slot}_name}", detail: "{${slot}_look}", skip_if_unknown: "true"}}
+      - {node: Speak, ports: {text: "Also, {person} was {detail}.", person: "{${slot}_name}", detail: "{${slot}_vwhere}", skip_if_unknown: "true"}}
+      - {node: Speak, ports: {text: "Next to {person} was {detail}.", person: "{${slot}_name}", detail: "{${slot}_with}", skip_if_unknown: "true"}}
+      - {node: Speak, ports: {text: "In short, {person} is {detail}.", person: "{${slot}_name}", detail: "{${slot}_vlm}", skip_if_unknown: "true"}}
       - {node: Speak, ports: {text: "I'd say {person} is a {detail}.", person: "{${slot}_name}", detail: "{${slot}_gender}", skip_if_unknown: "true"}}
       - {node: Speak, ports: {text: "And {person} is about {detail} years old.", person: "{${slot}_name}", detail: "{${slot}_age}", skip_if_unknown: "true"}}
 
@@ -1031,19 +1038,86 @@ macros:
     steps:
       - {node: Speak, ports: {text: "New order: {person}.", person: "{${slot}_order}", skip_if_unknown: "true"}}
 
-  restaurant_round:
-    description: "Restaurant for two customers: wait for a customer to wave, walk up, take and confirm the order, go back to the counter and tell it, then the same for the second customer (fetching and serving the items needs the arm)"
+  serve_order_tray:
+    description: "Restaurant WITHOUT the arm (the penalised fallback): after the order was told at the counter, wait until the barman says it is ready (on the tray), drive back to where the customer was (remembered by RememberPose under the slot), say the order and wait for the customer to take it. No arm: people load and unload the tray"
+    params: {slot: {default: customer1}}
+    example_args: {slot: customer1}
     steps:
+      - {node: Speak, ports: {text: "Please put the order on my tray and say ready."}}
+      - {node: WaitForPhrase, ports: {words: "ready,done,here you go", timeout_ms: "180000"}}
+      - {node: Speak, ports: {text: "Thank you. I am taking it to the customer."}}
+      - {node: NavigateToPose, ports: {x: "{${slot}_px}", y: "{${slot}_py}", yaw: "{${slot}_pyaw}"}}
+      - {node: Speak, ports: {text: "Here is your order: {person}. Please take it from my tray and say thank you.", person: "{${slot}_order}"}}
+      - group: Fallback          # the customer taking it is the end; no answer is not a failure
+        steps:
+          - {node: WaitForPhrase, ports: {words: "thank you,thanks,got it,i have it", timeout_ms: "30000"}}
+          - {node: AlwaysSuccess}
+
+  see_customer:
+    description: "Restaurant: after walking up to a customer, say where they are from what the RealSense sees around them (the object detector's chair / dining table / tv ...: 'sitting on the chair', 'next to the dining table'); says nothing when nothing is near enough"
+    steps:
+      - group: Fallback
+        steps:
+          - group: Sequence
+            steps:
+              - {node: DescribeLocation, ports: {out_text: "{customer_where}"}}
+              - {node: Speak, ports: {text: "I can see you are {detail}.", detail: "{customer_where}", skip_if_unknown: "true"}}
+          - {node: AlwaysSuccess}
+
+  serve_item:
+    description: "Restaurant, one item of an order (n = 1..3, from ExtractOrder): drive to the Kitchen-bar (remembered pose), pick the item with the arm, drive to the customer's table (remembered pose) and put it down there. Does nothing when the order has no item n, and carries on when this one fails"
+    params: {slot: {default: customer1}, n: {default: "1"}}
+    example_args: {slot: customer1, n: "1"}
+    steps:
+      - group: Fallback
+        steps:
+          - group: Sequence
+            steps:
+              - {node: IsSet, ports: {value: "{${slot}_item${n}}"}}
+              - {node: NavigateToPose, ports: {x: "{bar_px}", y: "{bar_py}", yaw: "{bar_pyaw}"}}
+              - {macro: pick_object, args: {label: "{${slot}_item${n}}"}}
+              - {node: NavigateToPose, ports: {x: "{${slot}_px}", y: "{${slot}_py}", yaw: "{${slot}_pyaw}"}}
+              - {macro: put_down, args: {place: table}}
+          - {node: AlwaysSuccess}
+
+  serve_order:
+    description: "Restaurant with the arm: serve up to three items of the remembered order (see ExtractOrder), one trip each: pick at the Kitchen-bar, put down on the customer's table. Then say it is served"
+    params: {slot: {default: customer1}}
+    example_args: {slot: customer1}
+    steps:
+      - {macro: serve_item, args: {slot: "${slot}", n: "1"}}
+      - {macro: serve_item, args: {slot: "${slot}", n: "2"}}
+      - {macro: serve_item, args: {slot: "${slot}", n: "3"}}
+      - {node: Speak, ports: {text: "Your order is on the table. Enjoy!"}}
+
+  restaurant_round:
+    description: "Restaurant for two customers, one after the other: a customer waves, walk up, remember where they are, take and confirm the order, go back to the Kitchen-bar (remembered at the start) and tell it, pick each item (up to three) from the Kitchen-bar with the arm and put it on the customer's table (serve_order_tray = the no-arm tray fallback)"
+    steps:
+      - {node: RememberPose, ports: {out_x: "{bar_px}", out_y: "{bar_py}", out_yaw: "{bar_pyaw}"}}      # the Kitchen-bar = where the robot starts: in a map built live its own origin, so places.yaml cannot know it
       - {macro: find_waving_person}
       - {macro: approach_person}
+      - {macro: see_customer}
+      - {node: RememberPose, ports: {out_x: "{customer1_px}", out_y: "{customer1_py}", out_yaw: "{customer1_pyaw}"}}
       - {macro: take_order, args: {slot: customer1}}
-      - {macro: return_home}
+      - {node: NavigateToPose, ports: {x: "{bar_px}", y: "{bar_py}", yaw: "{bar_pyaw}"}}
       - {macro: tell_order, args: {slot: customer1}}
+      - group: Fallback
+        steps:
+          - {node: ExtractOrder, ports: {text: "{customer1_order}", out_item1: "{customer1_item1}", out_item2: "{customer1_item2}", out_item3: "{customer1_item3}"}}
+          - {node: AlwaysSuccess}
+      - {macro: serve_order, args: {slot: customer1}}
       - {macro: find_waving_person}
       - {macro: approach_person}
+      - {macro: see_customer}
+      - {node: RememberPose, ports: {out_x: "{customer2_px}", out_y: "{customer2_py}", out_yaw: "{customer2_pyaw}"}}
       - {macro: take_order, args: {slot: customer2}}
-      - {macro: return_home}
+      - {node: NavigateToPose, ports: {x: "{bar_px}", y: "{bar_py}", yaw: "{bar_pyaw}"}}
       - {macro: tell_order, args: {slot: customer2}}
+      - group: Fallback
+        steps:
+          - {node: ExtractOrder, ports: {text: "{customer2_order}", out_item1: "{customer2_item1}", out_item2: "{customer2_item2}", out_item3: "{customer2_item3}"}}
+          - {node: AlwaysSuccess}
+      - {macro: serve_order, args: {slot: customer2}}
 
   # ---- arm tasks (the arm extension does nothing live until `live: true`; objects come from the arm eye, tools/arm/arm_eye.sh) ----
   dispose_rubbish:
