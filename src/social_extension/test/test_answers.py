@@ -111,3 +111,9 @@ def test_order_items_are_the_menu_phrases_heard_in_spoken_order_at_most_three():
     assert extract_items('I would like a cola and an apple please', menu) == ['bottle', 'apple']
     assert extract_items('sparkling water, coffee, an apple and a banana', menu) == ['bottle', 'cup', 'apple']      # 'sparkling water' is one item, not water too; the fourth is dropped
     assert extract_items('cola and water', menu) == ['bottle', 'bottle'] and extract_items('a pizza', menu) == [] and extract_items('', menu) == []
+
+
+def test_anything_else_answers():
+    from social_extension.answers import is_no
+    assert all(is_no(t) for t in ('no', 'No thanks', "that's all", 'nothing else', 'nope', ''))
+    assert not any(is_no(t) for t in ('a coke please', 'yes', 'yes and no sugar', 'a sandwich and a juice'))

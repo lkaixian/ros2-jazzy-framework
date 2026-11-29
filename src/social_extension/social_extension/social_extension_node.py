@@ -11,7 +11,7 @@ from std_msgs.msg import Bool, String
 from std_srvs.srv import Trigger
 
 from face_recognition.gallery import valid_name
-from social_extension.answers import (extract_age, extract_drink, extract_gender, extract_items, extract_name, extract_place, heard_any,
+from social_extension.answers import (extract_age, extract_drink, extract_gender, extract_items, extract_name, extract_place, heard_any, is_no,
                                          is_yes)
 from social_extension.vocab import load_vocab
 
@@ -46,7 +46,7 @@ class SocialExtension(ExtensionExecutor):
         self.speak = self.create_client(Speak, p('speak_service'))
         self.stop = self.create_client(Trigger, p('stop_service'))
         self.enroll = self.create_client(Enroll, p('enroll_service'))
-        self.handlers = {'Speak': self._speak, 'EnrollFace': self._enroll, 'ExtractOrder': self._extract_order, 'IsSet': self._is_set,
+        self.handlers = {'Speak': self._speak, 'EnrollFace': self._enroll, 'ExtractOrder': self._extract_order, 'IsSet': self._is_set, 'AppendText': self._append, 'IsEmpty': self._is_empty,
                          'WaitForTranscript': self._listen, 'ExtractAnswer': self._extract,
                          'DetectSound': self._detect_sound, 'WaitForPhrase': self._wait_phrase}
         # latched flag: tells transcript_to_task to keep this answer out of bt/task
@@ -141,8 +141,10 @@ class SocialExtension(ExtensionExecutor):
         kind, text = port_str(ports, 'kind'), port_str(ports, 'text')
         if kind == 'yes':      # a yes/no question: succeeds on an affirmative answer, fails on no or anything unclear
             return (True, 'yes', {'out_value': 'yes'}) if is_yes(text) else (False, f'not a yes: {text!r}')
+        if kind == 'anything':     # 'Is there anything else?': succeeds on an answer that adds something, fails on no / nothing / that's all / not heard
+            return (False, f'nothing more: {text!r}') if is_no(text) else (True, 'more', {'out_value': text.strip()})
         if kind not in ('name', 'drink', 'place', 'age', 'gender'):
-            return False, "kind must be 'name', 'drink', 'place', 'age', 'gender' or 'yes'"
+            return False, "kind must be 'name', 'drink', 'place', 'age', 'gender', 'yes' or 'anything'"
         v = self.vocab
         value = {'name': lambda t: extract_name(t, v['names'], v['strict_names'], v['snap_names']), 'drink': lambda t: extract_drink(t, v['drinks'], v['snap_drinks']),
                  'place': extract_place, 'age': extract_age, 'gender': extract_gender}[kind](text)
@@ -154,6 +156,15 @@ class SocialExtension(ExtensionExecutor):
         items = extract_items(port_str(ports, 'text'), self.vocab['menu'])
         out = {f'out_item{i + 1}': items[i] if i < len(items) else '' for i in range(3)}      # all three are always written: an unused one is '' (IsSet fails on it)
         return (True, 'items: ' + ', '.join(items), out) if items else (False, f'no menu item in {port_str(ports, "text")!r}', out)
+
+    def _append(self, ports, ctl):
+        a, b = ports.get('text', '').strip(), ports.get('add', '').strip()
+        joined = f'{a} and {b}' if a and b else a or b
+        return True, joined, {'out_text': joined}
+
+    def _is_empty(self, ports, ctl):
+        v = ports.get('value', '')
+        return not v.strip(), f'value {v!r}'
 
     def _is_set(self, ports, ctl):
         v = ports.get('value', '')

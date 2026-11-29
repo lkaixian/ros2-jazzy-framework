@@ -104,6 +104,21 @@ def is_yes(text):
     return bool(words & _YES) and not words & _NO
 
 
+_NO_WORDS = {'no', 'nope', 'nah', 'nothing', 'negative'}
+_NO_PHRASES = ("that's all", 'that is all', "that's it", 'that is it', "i'm good", 'i am good', 'no thanks', 'no thank you')
+
+
+def is_no(text):
+    """True for 'no', 'nothing', "that's all", 'no thanks' (an empty or unheard answer counts as no); False when a yes is in it too ('yes ... no')."""
+    t = _clean(text)
+    if not t.strip():
+        return True
+    words = set(t.split())
+    if words & _YES:
+        return False
+    return bool(words & _NO_WORDS) or any(ph in t for ph in _NO_PHRASES)
+
+
 def _words(s):
     return ' '.join(re.findall(r"[a-z0-9']+", (s or '').lower()))
 
