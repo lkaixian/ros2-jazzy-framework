@@ -148,3 +148,20 @@ def test_a_person_can_be_pointed_at_from_the_picture_and_still_a_moment_after_th
     assert b.bearing(b.people[1], pose, 9.0, 640) is None             # long gone: nothing to point at
     out = b.bearings(pose, 1.95, 640)
     assert '#1' in out and out['nearest']['direct'] and abs(out['#1']['rad'] - rad) < 0.1
+
+
+def test_anyone_sitting_needs_a_confident_person_with_knees_level_with_the_hips():
+    from types import SimpleNamespace as P
+    from pose_extension.people import anyone_sitting
+
+    def person(knee_y, conf=0.9):
+        xs = list(range(17))
+        ys = [0.0] * 17
+        ys[5] = ys[6] = 100.0            # shoulders
+        ys[11] = ys[12] = 200.0          # hips: torso 100 px
+        ys[13] = ys[14] = knee_y
+        return P(confidence=conf, keypoints_x=xs, keypoints_y=ys, keypoints_conf=[0.9] * 17)
+    assert anyone_sitting([person(215.0)])             # knee 15 px below the hip: sitting
+    assert not anyone_sitting([person(300.0)])         # a whole torso below: standing
+    assert not anyone_sitting([person(215.0, conf=0.3)])
+    assert not anyone_sitting([])

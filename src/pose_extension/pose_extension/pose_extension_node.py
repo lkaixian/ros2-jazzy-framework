@@ -18,7 +18,7 @@ from sensor_msgs.msg import Image
 from std_msgs.msg import Int32, String
 
 from pose_extension import attributes, gestures
-from pose_extension import vlm
+from pose_extension import people, vlm
 from pose_extension.genderage import face_square, GenderAge, vote
 from pose_extension.hands import five_fingers, HandModel
 from pose_extension.stop import hand_raised, StopGate
@@ -70,7 +70,8 @@ class PoseExtension(ExtensionExecutor):
         super().__init__('pose_extension')
         for k, v in dict(persons_topic='persons', objects_topic='objects', window_sec=1.5, max_age_sec=0.7,
                          faces_topic='faces', image_topic='/camera/image_raw', face_parsing_model='',
-                         min_face_px=attributes.MIN_FACE_PX, candidates_topic='/arm_eye/objects', categories_file='', hfov_deg=69.0, genderage_model='', odom_topic='odom', vlm_url='http://127.0.0.1:8080', vlm_timeout_sec=20.0).items():
+                         min_face_px=attributes.MIN_FACE_PX, candidates_topic='/arm_eye/objects', categories_file='', hfov_deg=69.0, genderage_model='', odom_topic='odom', vlm_url='http://127.0.0.1:8080', vlm_timeout_sec=20.0,
+                         arm_image_topic='/arm_cam/rgb/image_raw', arm_image_rotate=180).items():
             self.declare_parameter(k, v)
         self.hist = defaultdict(lambda: deque(maxlen=120))   # track_id -> [(t, kps)]
         self.book = PeopleBook()    # who is in the room and what each looks like (stable ids), for unique descriptions, locations and names
@@ -96,13 +97,15 @@ class PoseExtension(ExtensionExecutor):
                                  lambda m: self.last.__setitem__('faces', (time.monotonic(), m)), 10)
         self.create_subscription(Image, self.get_parameter('image_topic').value,
                                  lambda m: self.last.__setitem__('image', (time.monotonic(), m)), qos_profile_sensor_data)
+        self.create_subscription(Image, self.get_parameter('arm_image_topic').value,      # the OAK on the gripper: a head-height view once the arm looks up (ArmLook)
+                                 lambda m: self.last.__setitem__('arm_image', (time.monotonic(), m)), qos_profile_sensor_data)
         self.handlers = {'GetPersonPose': self._get_pose, 'IsPersonWaving': self._waving,
                          'IsPersonPointing': self._pointing, 'CountPeople': self._count_people,
                          'CountObjects': self._count_objects, 'FindExtremeObject': self._extreme_object, 'FindFreeSeat': self._find_seat,
                          'DescribePerson': self._describe, 'DescribeAttributes': self._attributes, 'NextObject': self._next_object,
                          'FindPerson': self._find_person, 'DescribeUnique': self._describe_unique, 'DescribeLocation': self._describe_location,
                          'PointedObject': self._pointed_object, 'EstimateGender': self._estimate_gender, 'WaitForStop': self._wait_stop,
-                         'DescribeWithVLM': self._describe_vlm}
+                         'DescribeWithVLM': self._describe_vlm, 'WaitForSit': self._wait_sit}
 
     def _on_persons(self, m):
         now = time.monotonic()
@@ -320,6 +323,8 @@ class PoseExtension(ExtensionExecutor):
         unique descriptions. The server is vlm_url (llama-server with Gemma 4 E4B + mmproj)."""
         from yolo11_common.base_node import image_to_bgr
         looks_n = int(port_float(ports, 'looks', 2, lo=1, hi=4))
+        if port_str(ports, 'source', '') == 'arm':
+            return self._describe_arm(looks_n, ctl)
         results = []
         for k in range(looks_n):
             kn, img, pm = self._known(ports), self._fresh('image'), self._fresh('persons')
@@ -358,6 +363,48 @@ class PoseExtension(ExtensionExecutor):
         out = {'out_where': scene.get('where', ''), 'out_with': scene.get('with', ''), 'out_text': text, 'out_gender': a['gender'], 'out_pronoun': {'man': 'he', 'woman': 'she'}.get(a['gender'], ''), 'out_age': str(a['age'] or ''),
                'out_hair': a['hair'], 'out_glasses': a['glasses'], 'out_top': top}
         return True, text, out
+
+    def _wait_sit(self, ports, ctl):
+        """Succeeds when someone in view has been sitting (knees about as high as the hips, people.posture) for `hold_sec`: the guest has taken the seat that was pointed at.
+        Fails after timeout_ms (default 15 s). Judged from the person's skeleton in the picture only: it does not check WHICH seat."""
+        end = time.monotonic() + port_float(ports, 'timeout_ms', 15000.0, lo=1000.0, hi=120000.0) / 1000.0
+        hold = port_float(ports, 'hold_sec', 1.5, lo=0.5, hi=10.0)
+        since = None
+        while time.monotonic() < end:
+            if ctl.cancelled:
+                return False, 'cancelled'
+            m = self._fresh('persons')
+            sitting = m is not None and people.anyone_sitting(m.persons)
+            since = (since or time.monotonic()) if sitting else None
+            if since is not None and time.monotonic() - since >= hold:
+                return True, 'the guest is sitting'
+            ctl.sleep(0.2)
+        return False, 'nobody was seen sitting down'
+
+    def _describe_arm(self, looks_n, ctl):
+        """DescribeWithVLM source=arm: the whole picture of the arm camera (ArmLook has tilted it up at the guest), no detector box needed. The camera is mounted upside down
+        (arm_image_rotate 180). Nothing goes into the people book: no track is known from this camera."""
+        from yolo11_common.base_node import image_to_bgr
+        results = []
+        for k in range(looks_n):
+            img = self._fresh('arm_image')
+            if img is None:
+                return False, f'no recent picture on {self.get_parameter("arm_image_topic").value} (tools/arm/arm_eye.sh or sensors enable_oak:=true)'
+            frame = image_to_bgr(img)
+            if int(self.get_parameter('arm_image_rotate').value) == 180:
+                frame = cv2.rotate(frame, cv2.ROTATE_180)
+            try:
+                results.append(vlm.parse(vlm.ask(self.get_parameter('vlm_url').value, frame, self.get_parameter('vlm_timeout_sec').value)))
+            except RuntimeError as e:
+                return False, str(e)
+            if k < looks_n - 1:
+                ctl.sleep(0.3)
+        a = vlm.combine(results)
+        text = vlm.sentence(a) if a else ''
+        if not text:
+            return False, 'nothing certain about the person in the arm camera'
+        return True, text, {'out_text': text, 'out_gender': a['gender'], 'out_pronoun': {'man': 'he', 'woman': 'she'}.get(a['gender'], ''), 'out_age': str(a['age'] or ''),
+                            'out_hair': a['hair'], 'out_glasses': a['glasses'], 'out_top': a['top']}
 
     def _estimate_gender(self, ports, ctl):
         """Man or woman, he or she, and about how old, from the biggest face in view: three looks 0.3 s apart, voted; fails when the looks disagree or no

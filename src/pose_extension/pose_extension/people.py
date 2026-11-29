@@ -31,6 +31,12 @@ def posture(kps, min_conf=0.4):
     return 'sitting' if drop < 0.45 else 'standing' if drop > 0.7 else None
 
 
+def anyone_sitting(persons, min_conf=0.5):
+    """True when a confident person in the message has the sitting posture (knees about as high as the hips)."""
+    return any(p.confidence >= min_conf and len(p.keypoints_x) >= 15
+               and posture(list(zip(p.keypoints_x, p.keypoints_y, p.keypoints_conf))) == 'sitting' for p in persons)
+
+
 class Known:
     """What is known about one person id."""
 
