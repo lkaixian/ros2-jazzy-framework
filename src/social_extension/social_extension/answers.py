@@ -160,3 +160,16 @@ def extract_gender(text):
     words = set(_clean(text).replace('-', ' ').split())
     man, woman = bool(words & _MAN), bool(words & _WOMAN)
     return 'man' if man and not woman else 'woman' if woman and not man else ''
+
+
+def extract_items(text, menu, limit=3):
+    """'a cola and an apple please' -> ['bottle', 'apple'] with menu {'cola': 'bottle', 'apple': 'apple'}: the detector label of every menu phrase heard,
+    in the order spoken, each phrase once (two phrases for one label give it twice), at most `limit`. Longer phrases first, so 'sparkling water' is not 'water'."""
+    t = f' {_words(text)} '
+    hits = []
+    for phrase in sorted(menu, key=len, reverse=True):
+        w = _words(phrase)
+        i = t.find(f' {w} ') if w else -1
+        if i >= 0 and not any(a <= i < b for a, b, _ in hits):
+            hits.append((i, i + len(w) + 1, menu[phrase]))
+    return [label for _, _, label in sorted(hits)][:limit]

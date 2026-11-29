@@ -11,7 +11,8 @@ from std_msgs.msg import Bool, String
 from std_srvs.srv import Trigger
 
 from face_recognition.gallery import valid_name
-from social_extension.answers import extract_age, extract_drink, extract_gender, extract_name, extract_place, heard_any, is_yes
+from social_extension.answers import (extract_age, extract_drink, extract_gender, extract_items, extract_name, extract_place, heard_any,
+                                         is_yes)
 from social_extension.vocab import load_vocab
 
 MAX_TEXT = 300
@@ -45,7 +46,7 @@ class SocialExtension(ExtensionExecutor):
         self.speak = self.create_client(Speak, p('speak_service'))
         self.stop = self.create_client(Trigger, p('stop_service'))
         self.enroll = self.create_client(Enroll, p('enroll_service'))
-        self.handlers = {'Speak': self._speak, 'EnrollFace': self._enroll,
+        self.handlers = {'Speak': self._speak, 'EnrollFace': self._enroll, 'ExtractOrder': self._extract_order, 'IsSet': self._is_set,
                          'WaitForTranscript': self._listen, 'ExtractAnswer': self._extract,
                          'DetectSound': self._detect_sound, 'WaitForPhrase': self._wait_phrase}
         # latched flag: tells transcript_to_task to keep this answer out of bt/task
@@ -148,6 +149,15 @@ class SocialExtension(ExtensionExecutor):
         if not value:
             return False, f'no {kind} found in {text!r}'
         return True, f'{kind}: {value}', {'out_value': value}
+
+    def _extract_order(self, ports, ctl):
+        items = extract_items(port_str(ports, 'text'), self.vocab['menu'])
+        out = {f'out_item{i + 1}': items[i] if i < len(items) else '' for i in range(3)}      # all three are always written: an unused one is '' (IsSet fails on it)
+        return (True, 'items: ' + ', '.join(items), out) if items else (False, f'no menu item in {port_str(ports, "text")!r}', out)
+
+    def _is_set(self, ports, ctl):
+        v = ports.get('value', '')
+        return bool(v.strip()), f'value {v!r}'
 
     def _enroll(self, ports, ctl):
         name = port_str(ports, 'person')

@@ -103,3 +103,11 @@ def test_a_sentence_that_is_not_a_name_gives_no_name():
     from social_extension.answers import extract_name
     assert extract_name("I'm not sure what it is.") == ''
     assert extract_name("I'm sorry") == '' and extract_name('Hi, my name is Liam.') == 'liam'
+
+
+def test_order_items_are_the_menu_phrases_heard_in_spoken_order_at_most_three():
+    from social_extension.answers import extract_items
+    menu = {'water': 'bottle', 'sparkling water': 'bottle', 'cola': 'bottle', 'coffee': 'cup', 'apple': 'apple', 'banana': 'banana'}
+    assert extract_items('I would like a cola and an apple please', menu) == ['bottle', 'apple']
+    assert extract_items('sparkling water, coffee, an apple and a banana', menu) == ['bottle', 'cup', 'apple']      # 'sparkling water' is one item, not water too; the fourth is dropped
+    assert extract_items('cola and water', menu) == ['bottle', 'bottle'] and extract_items('a pizza', menu) == [] and extract_items('', menu) == []

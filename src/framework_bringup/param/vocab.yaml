@@ -7,3 +7,6 @@ drinks: [hot chocolate, cola, fruit punch, water, lime juice, tea, coffee, spark
 strict_names: false
 snap_names: false
 snap_drinks: true
+# Restaurant: what a customer may order (spoken phrase -> the detector label the arm picks, COCO classes of the arm eye / RealSense). PLACEHOLDER: the real objects are the
+# rulebook's standard objects list; the detector cannot tell two bottles apart, so several drinks share "bottle". ExtractOrder takes at most three phrases from a sentence.
+menu: {water: bottle, cola: bottle, juice: bottle, milk: bottle, tea: cup, coffee: cup, banana: banana, apple: apple, orange: orange, sandwich: sandwich}
