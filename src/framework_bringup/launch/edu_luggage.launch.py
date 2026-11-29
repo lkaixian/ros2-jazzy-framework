@@ -38,6 +38,7 @@ def generate_launch_description():
         'enable_arm': 'true',
         'enable_oak': 'false',
         'persons_topic': 'persons_ranged',
+        'mode_gate': 'true',             # refuse to start the plan while robot/mode is not run_ok (a latched e-stop shows at once)
         'max_runtime_sec': '420',
         'start_phrase': 'start the task,start task',
         'start_spec': '{"goal":"edu luggage task","steps":[{"macro":"luggage_round","args":{}}]}',

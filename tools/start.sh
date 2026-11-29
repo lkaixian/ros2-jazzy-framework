@@ -36,7 +36,7 @@ while [ $# -gt 0 ]; do
 done
 TASKS="gpsr egpsr inspection receptionist restaurant help_me_carry storing_groceries clean_the_table give_me_a_hand robocup edu_luggage edu_reception"
 ARM_TASKS="egpsr storing_groceries clean_the_table give_me_a_hand robocup"
-ARM_DRIVER_TASKS="edu_reception"        # these start the arm driver too (arm_up.sh): the arm is part of the task, not a second terminal
+ARM_DRIVER_TASKS="edu_reception edu_luggage restaurant"        # these start the arm driver too (arm_up.sh): the arm is part of the task, not a second terminal
 
 if [ "$mode" = stop ]; then exec "$here/stop_all.sh"; fi
 

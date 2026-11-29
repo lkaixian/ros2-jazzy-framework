@@ -42,4 +42,5 @@ def generate_launch_description():
         'announce_plans': 'false',
         'start_phrase': 'start the task,start task',
         'start_spec': '{"goal":"restaurant","steps":[{"macro":"restaurant_round"}]}',
+        'mode_gate': 'true',             # refuse to start the plan while robot/mode is not run_ok (a latched e-stop shows at once)
         'max_runtime_sec': '900'})
