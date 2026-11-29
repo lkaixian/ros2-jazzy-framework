@@ -54,7 +54,7 @@ class ArmExtension(ExtensionExecutor):
                          approach_m=0.06, grasp_pitch_deg=0.0, grasp_depth_offset_m=0.03,
                          workspace_min=[0.05, -0.4, -0.3], workspace_max=[0.45, 0.4, 0.4],
                          gripper_open_gap_mm=60.0, gripper_max_gap_mm=72.0, gripper_max_effort=20.0, goal_current_cap=250,
-                         object_width_mm=[''], places=[''], track_err=0.3, track_sec=1.5, rest_pose=[0.0, -1.85, 1.52, 0.45],
+                         object_width_mm=[''], places=[''], track_err=0.3, track_sec=1.5, rest_pose=[0.0, -1.85, 1.52, 0.45], look_pose=[0.0],
                          point_rate=0.08, point_rate_max=0.25).items():
             self.declare_parameter(k, v)
         self.p = lambda k: self.get_parameter(k).value
@@ -78,7 +78,7 @@ class ArmExtension(ExtensionExecutor):
         self._fk = self._fmap = None
         self.handlers = {'ArmPark': self._park, 'MoveArmToPose': self._move, 'OpenGripper': self._open,
                          'CloseGripper': self._close, 'PickObject': self._pick, 'PlaceObject': self._place,
-                         'FaceObject': self._face, 'ArmPoint': self._point}
+                         'FaceObject': self._face, 'ArmPoint': self._point, 'ArmLook': self._look}
 
     # ---- sensors
     def _on_people(self, m):
@@ -257,6 +257,17 @@ class ArmExtension(ExtensionExecutor):
         except ArmError as e:
             return False, str(e)
         return True, ('parked' if self.p('live') else f'DRY: park checked, would take {secs:.0f} s')
+
+    def _look(self, ports, ctl):
+        """Tilt up to the taught look_pose (4 joints: teach it with tools/arm/teach.py while the arm camera shows a standing person's face), over the checked route, at point_rate."""
+        q = self.p('look_pose')
+        if len(q) != len(JOINTS):
+            return False, 'no look_pose taught (extensions.yaml arm_extension_node look_pose: 4 joints)'
+        try:
+            secs = self._go([dict(zip(JOINTS, q))], ctl, 'look', self._rate(ports) or self.p('point_rate'))
+        except ArmError as e:
+            return False, str(e)
+        return True, ('looking up' if self.p('live') else f'DRY: look checked, would take {secs:.0f} s')
 
     def _point(self, ports, ctl):
         """Point the gripper along a direction (radians left of the arm's forward; e.g. FindFreeSeat out_radians), at the nearest pose that is inside the taught joint range
