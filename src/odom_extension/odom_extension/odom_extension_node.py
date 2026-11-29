@@ -20,14 +20,14 @@ class OdomExtension(ExtensionExecutor):
     def __init__(self):
         super().__init__('odom_extension')
         for k, v in dict(odom_topic='odom', cmd_vel_topic='odom_extension/cmd_vel',
-                         max_linear=0.2, max_angular=0.6, kv=0.8, kw=1.5,
+                         max_linear=0.2, max_angular=0.6, kv=0.8, kw=1.5, min_angular=0.2,
                          default_timeout_sec=60.0, stale_sec=0.5, rate_hz=20.0,
                          scan_topic='scan', stop_distance=0.30, guard_half_width_deg=35.0,
                          scan_stale_sec=0.5, scan_required=False, scan_yaw_offset=0.0,
                          turn_clearance=0.22).items():
             self.declare_parameter(k, v)
         p = lambda k: self.get_parameter(k).value  # noqa: E731
-        self.lim = Limits(p('max_linear'), p('max_angular'), p('kv'), p('kw'))
+        self.lim = Limits(p('max_linear'), p('max_angular'), p('kv'), p('kw'), min_w=p('min_angular'))
         self.pose = None            # (x, y, yaw)
         self.frame = ''
         self.stamp = 0.0

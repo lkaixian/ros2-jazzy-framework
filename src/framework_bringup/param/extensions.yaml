@@ -38,6 +38,7 @@ odom_extension_node:
     max_angular: 0.6
     kv: 0.8
     kw: 1.5
+    min_angular: 0.2        # rad/s floor while turning (a pure P term stalls under the Kobuki's dead band: RotateBy 0.31 rad took 13 s)
     default_timeout_sec: 60.0
     stale_sec: 0.5
     scan_topic: scan            # lidar guard for DriveDistance/NavigateTo: stop for an obstacle in the travel direction
