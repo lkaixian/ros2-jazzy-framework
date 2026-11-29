@@ -66,7 +66,8 @@ class NavExtension(ExtensionExecutor):
                          'SetInitialPose': self._set_initial_pose,
                          'ClearCostmaps': self._clear_costmaps,
                          'SaveMap': self._save_map,
-                         'IsNearPose': self._is_near}
+                         'IsNearPose': self._is_near,
+                         'RememberPose': self._remember_pose}
 
     # ------------------------------------------------------------------ helpers
     def robot_pose(self, frame=None):
@@ -199,6 +200,13 @@ class NavExtension(ExtensionExecutor):
             return False, err
         return bool(res.result), (f'map saved to {base}.yaml' if res.result
                                   else 'map_saver reported failure (is a /map being published?)')
+
+    def _remember_pose(self, ports, ctl):
+        pose = self.robot_pose()
+        if pose is None:
+            return False, f'no TF {self.get_parameter("global_frame").value} -> {self.get_parameter("base_frame").value}'
+        x, y, yaw = pose
+        return True, f'pose ({x:.2f}, {y:.2f}, {yaw:.2f}) remembered', {'out_x': f'{x:.3f}', 'out_y': f'{y:.3f}', 'out_yaw': f'{yaw:.3f}'}
 
     def _is_near(self, ports, ctl):
         x, y = port_float(ports, 'x'), port_float(ports, 'y')
