@@ -2,6 +2,8 @@ import json
 import math
 import os
 import time
+
+import cv2
 from collections import defaultdict, deque
 
 from ament_index_python.packages import get_package_share_directory, PackageNotFoundError
@@ -345,7 +347,15 @@ class PoseExtension(ExtensionExecutor):
         text = vlm.sentence(a)
         if not text:
             return False, 'nothing certain about this person'
-        out = {'out_text': text, 'out_gender': a['gender'], 'out_pronoun': {'man': 'he', 'woman': 'she'}.get(a['gender'], ''), 'out_age': str(a['age'] or ''),
+        scene = {}
+        if str(ports.get('scene', 'false')).lower() == 'true':       # one look at the whole picture, the guest boxed: where they are and who is next to them
+            whole = frame.copy()
+            cv2.rectangle(whole, (int(x1 * sx), int(y1 * sy)), (int(x2 * sx), int(y2 * sy)), (0, 255, 0), 3)
+            try:
+                scene = vlm.parse_scene(vlm.ask(self.get_parameter('vlm_url').value, whole, self.get_parameter('vlm_timeout_sec').value, vlm.SCENE_PROMPT))
+            except RuntimeError:
+                pass                                                  # the description stands without the surroundings
+        out = {'out_where': scene.get('where', ''), 'out_with': scene.get('with', ''), 'out_text': text, 'out_gender': a['gender'], 'out_pronoun': {'man': 'he', 'woman': 'she'}.get(a['gender'], ''), 'out_age': str(a['age'] or ''),
                'out_hair': a['hair'], 'out_glasses': a['glasses'], 'out_top': top}
         return True, text, out
 

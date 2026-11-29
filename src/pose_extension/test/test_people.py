@@ -125,6 +125,9 @@ def test_the_vlm_reply_is_parsed_voted_and_turned_into_a_sentence_without_invent
     assert sentence(combine([a, dict(a, age=31)])) == 'a man of about 31 wearing a black t-shirt, with short black hair and glasses'
     assert combine([a, dict(a, gender='woman')])['gender'] == ''                         # the looks disagree: no gender
     assert sentence(combine([parse('{"gender": null, "top_colour": null}')])) == '' and combine([]) == {}
+    from pose_extension.vlm import parse_scene
+    assert parse_scene('{"where": "sitting on the couch", "with": "a woman in a red top"}') == {'where': 'sitting on the couch', 'with': 'a woman in a red top'}
+    assert parse_scene('{"where": "by the tv", "with": null}')['with'] == '' and parse_scene('no') == {}
 
 
 def test_a_person_can_be_pointed_at_from_the_picture_and_still_a_moment_after_they_are_hidden():

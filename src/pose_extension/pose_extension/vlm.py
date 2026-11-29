@@ -15,6 +15,23 @@ import cv2
 PROMPT = ('Describe the person in this photo as JSON with exactly these keys: top_colour, top_type, bottom_colour, hair_colour, hair_style, glasses (yes or no), '
           'gender (man or woman), age_estimate (a number). Colours are one plain word. Only what you can see; use null for anything not visible. Output only the JSON.')
 
+SCENE_PROMPT = ('The person inside the green box is a guest. Answer as JSON with exactly these keys: where (a short phrase for where the guest is, relative to furniture or objects, '
+                'e.g. "sitting on the couch next to the tv"), with (a short phrase naming who is right next to the guest, e.g. "a woman in a red top", or null when they are alone). '
+                'Only what you can see. Output only the JSON.')
+
+
+def parse_scene(text):
+    """{'where': 'sitting on the couch', 'with': 'a woman in a red top' | ''}; {} when there is no JSON object in the reply."""
+    m = re.search(r'\{.*\}', text, re.S)
+    try:
+        d = json.loads(m.group(0)) if m else {}
+    except ValueError:
+        d = {}
+    if not d:
+        return {}
+    word = lambda v: str(v).strip() if isinstance(v, str) and v.strip().lower() not in ('', 'null', 'none', 'nobody', 'no one', 'alone', 'unknown', 'n/a') else ''    # noqa: E731
+    return {'where': word(d.get('where')), 'with': word(d.get('with'))}
+
 
 def parse(text):
     """The JSON the model wrote -> {'top': 'black', 'top_type': 't-shirt', 'bottom': '', 'hair': 'black', 'hair_style': 'short', 'glasses': 'yes'|'no'|'',
