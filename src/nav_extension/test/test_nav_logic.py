@@ -72,3 +72,21 @@ def test_nav_result_mapping():
     assert not ok and 'aborted' in msg and 'valid path' in msg
     assert nl.nav_result(6, 7, '')[1].endswith('error code 7')
     assert not nl.nav_result(2)[0]                             # unexpected status is a failure
+
+
+def test_region_is_a_polygon_place(tmp_path):
+    f = write(tmp_path, 'places:\n  a: {x: 1, y: 2}\n  room: {polygon: [[0, 0], [4, 0], [4, 3], [0, 3]]}\n  lshape: {polygon: [[0, 0], [4, 0], [4, 1], [1, 1], [1, 4], [0, 4]], yaw: 1.0}\n')
+    places, regions = nl.load_places(f), nl.load_regions(f)
+    assert set(regions) == {'room', 'lshape'} and places['a'] == (1.0, 2.0, 0.0)
+    x, y, yaw = places['room']
+    assert nl.in_polygon((x, y), regions['room']) and yaw is None      # the deepest inside point, heading of travel
+    assert places['lshape'][2] == 1.0
+    cands = nl.region_candidates(regions['lshape'])
+    assert len(cands) >= 2 and all(nl.in_polygon(c, regions['lshape']) for c in cands)     # the empty corner of the L is never a goal
+    assert all(nl.distance(a, b) >= 0.6 for a in cands for b in cands if a != b)
+
+
+@pytest.mark.parametrize('poly', ['[[0, 0], [1, 1]]', '[[0, 0], [1, 1], [2, 2]]', '[[0, 0], [a, 1], [2, 2]]'])
+def test_bad_polygons_are_refused(tmp_path, poly):
+    with pytest.raises(nl.PlacesError):
+        nl.load_places(write(tmp_path, f'places:\n  r: {{polygon: {poly}}}\n'))

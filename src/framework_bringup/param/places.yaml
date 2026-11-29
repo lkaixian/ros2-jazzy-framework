@@ -3,6 +3,8 @@
 # door at x=5, y 2.2..3.6) - REPLACE them with places from your own map (read a pose with
 #   ros2 run tf2_ros tf2_echo map base
 # or use rviz "2D Goal Pose"). Names: letters, digits, underscore, hyphen. yaw in radians.
+# A REGION instead of a point: `room: {polygon: [[x, y], [x, y], [x, y], ...]}` (map frame, 3+ corners; or stand at each corner and run `python3 tools/place_here.py --corner room`).
+# NavigateToPlace then goes to the free point deepest inside it (the next one if Nav2 cannot reach it) and ends facing the way it travelled unless the entry has a yaw.
 places:
   start: {x: 0.56, y: -2.63, yaw: 1.52}
   left_room: {x: 3.0, y: 3.0, yaw: 0.0}

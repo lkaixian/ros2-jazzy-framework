@@ -48,10 +48,11 @@ class NavExtension(ExtensionExecutor):
         self.clear_local = self.create_client(ClearEntireCostmap, p('clear_local_service'))
         self.clear_global = self.create_client(ClearEntireCostmap, p('clear_global_service'))
         self.saver = self.create_client(SaveMap, p('saver_service'))
-        self.places = {}
+        self.places, self.regions = {}, {}
         path = p('places_file') or default_places_file()
         try:
             self.places = nl.load_places(path)
+            self.regions = nl.load_regions(path)
             self.get_logger().info(f'{len(self.places)} places from {path}: '
                                    f'{nl.places_listing(self.places)}')
         except nl.PlacesError as e:
@@ -146,9 +147,16 @@ class NavExtension(ExtensionExecutor):
         place = port_str(ports, 'place')
         if place not in self.places:
             return False, f'unknown place {place!r}; known: {nl.places_listing(self.places)}'
+        frame, timeout = self.get_parameter('global_frame').value, self._timeout(ports)
+        if place in self.regions:      # anywhere inside: the deepest point first, the next one when Nav2 cannot reach it
+            msg = ''
+            for x, y in nl.region_candidates(self.regions[place]):
+                ok, msg = self._go(x, y, self.places[place][2], frame, timeout, ctl)
+                if ok or ctl.cancelled or msg in ('cancelled', 'timeout'):
+                    return ok, msg
+            return False, f'no point inside region {place!r} could be reached: {msg}'
         x, y, yaw = self.places[place]
-        return self._go(x, y, yaw, self.get_parameter('global_frame').value,
-                        self._timeout(ports), ctl)
+        return self._go(x, y, yaw, frame, timeout, ctl)
 
     def _set_initial_pose(self, ports, ctl):
         x, y = port_float(ports, 'x'), port_float(ports, 'y')
