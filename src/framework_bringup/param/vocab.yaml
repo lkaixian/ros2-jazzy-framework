@@ -1,0 +1,12 @@
+# Words the speech recognition should expect and the answer parser may snap to. Edit this on the preparation day with the venue's lists.
+# names / drinks go into the Whisper prompt (stt_node, hint_names): the recogniser leans toward them. Any other word is still accepted as a name or a drink (a guest
+# may be a member of the public): snapping a near miss to a listed word is OFF for names (snap_names: false: "Lia" stays Lia, not Liam) and ON for drinks.
+# strict_names: true would refuse every name that is not on the list (only for a test where all names are known).
+names: [liam, noah, oliver, laura, james, william, benjamin, lucas, henry, alexander, emma, olivia, ava, sophia, isabella]
+drinks: [hot chocolate, cola, fruit punch, water, lime juice, tea, coffee, sparkling water, milk, root beer]
+strict_names: false
+snap_names: false
+snap_drinks: true
+# Restaurant: what a customer may order (spoken phrase -> the detector label the arm picks, COCO classes of the arm eye / RealSense). PLACEHOLDER: the real objects are the
+# rulebook's standard objects list; the detector cannot tell two bottles apart, so several drinks share "bottle". ExtractOrder takes at most three phrases from a sentence.
+menu: {water: bottle, cola: bottle, juice: bottle, milk: bottle, tea: cup, coffee: cup, banana: banana, apple: apple, orange: orange, sandwich: sandwich}

@@ -3,9 +3,13 @@
 #   tools/start.sh base                    e-stop reader + Kobuki driver
 #   tools/start.sh arm [--oak]             RealSense + object detector + arm extension (+ the OAK eye with --oak)
 #                                          the arm DRIVER is not in here: run tools/arm/arm_up.sh in its own terminal first (Ctrl+C there parks the arm)
-#   tools/start.sh task NAME [--move]      base + one task launch; NAME = gpsr egpsr inspection receptionist restaurant help_me_carry
+#   tools/start.sh task NAME [--move]      base + one task launch; NAME = gpsr egpsr inspection receptionist restaurant help_me_carry edu_luggage edu_reception
 #                                          storing_groceries clean_the_table give_me_a_hand robocup
 #   tools/start.sh stop                    stop everything this project started (tools/stop_all.sh)
+#   edu_reception needs the map and the host facts announced before the test (given on the command line, checked before anything starts):
+#     tools/start.sh task edu_reception --move --rviz --map ~/maps/roomtest_clean.yaml --pose 0.56,-2.63,1.52 --host John --drink milk --pron he
+#   --map FILE (a Nav2 map yaml; required) --pose x,y,yaw (initial pose) --host NAME --drink DRINK --pron he|she|they; any other `name:=value` goes to the launch as it is.
+# --rviz on any of them also opens rviz2 with the map, costmaps, lidar scan and every camera image (tools/rviz/edu_view.rviz).
 # --list on any of them prints the commands and starts nothing.
 # --move runs the task with dry_run:=false (the base and the extensions WILL command hardware) and asks you to type go. The arm's own switch is
 # separate: `live` in src/framework_bringup/param/extensions.yaml (false = it only plans and prints DRY:).
@@ -17,14 +21,31 @@ mode=${1:-}
 [ $# -gt 0 ] && shift
 task=""
 if [ "$mode" = task ]; then task=${1:-}; [ $# -gt 0 ] && shift; fi
-LIST="" MOVE="" OAK=""
-for a in "$@"; do
-  case $a in --list) LIST=1 ;; --move) MOVE=1 ;; --oak) OAK=1 ;; *) echo "unknown option: $a" >&2; exit 2 ;; esac
+LIST="" MOVE="" OAK="" RVIZ="" MAP="" POSE="" HOST="" DRINK="" PRON="he" PASS=()
+while [ $# -gt 0 ]; do
+  case $1 in
+    --list) LIST=1 ;; --move) MOVE=1 ;; --oak) OAK=1 ;; --rviz) RVIZ=1 ;;
+    --map|--pose|--host|--drink|--pron)
+      [ $# -ge 2 ] || { echo "$1 needs a value" >&2; exit 2; }
+      case $1 in --map) MAP=$2 ;; --pose) POSE=$2 ;; --host) HOST=$2 ;; --drink) DRINK=$2 ;; --pron) PRON=$2 ;; esac
+      shift ;;
+    *:=*) PASS+=("$1") ;;
+    *) echo "unknown option: $1" >&2; exit 2 ;;
+  esac
+  shift
 done
-TASKS="gpsr egpsr inspection receptionist restaurant help_me_carry storing_groceries clean_the_table give_me_a_hand robocup"
+TASKS="gpsr egpsr inspection receptionist restaurant help_me_carry storing_groceries clean_the_table give_me_a_hand robocup edu_luggage edu_reception"
 ARM_TASKS="egpsr storing_groceries clean_the_table give_me_a_hand robocup"
+ARM_DRIVER_TASKS="edu_reception edu_luggage restaurant"        # these start the arm driver too (arm_up.sh): the arm is part of the task, not a second terminal
 
 if [ "$mode" = stop ]; then exec "$here/stop_all.sh"; fi
+
+# two readers on /dev/estop fight over the serial port: the button flaps (E-STOP PRESSED / reset every 50 ms) and the mux keeps latching, so the robot never moves
+if { [ "$mode" = base ] || [ "$mode" = task ]; } && [ -z "$LIST" ] && pgrep -f 'tools/estop/estop_node.py' >/dev/null; then
+  echo "an e-stop reader is already running ($(pgrep -f 'tools/estop/estop_node.py' | tr '\n' ' ')): a second one would fight it over /dev/estop." >&2
+  echo "run tools/start.sh stop first (or Ctrl+C the terminal that started it)." >&2
+  exit 1
+fi
 
 estop_port() {
   if [ -n "${ESTOP_PORT:-}" ]; then echo "$ESTOP_PORT"
@@ -32,11 +53,36 @@ estop_port() {
   else echo /dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0; fi
 }
 
+# what the task launch gets besides dry_run: the map, the start pose, the host facts (as the spec the START phrase runs), anything given as name:=value
+LAUNCH_ARGS=""
+if [ "$mode" = task ]; then
+  if [ -n "$MAP" ]; then
+    MAP=${MAP/#\~/$HOME}
+    [ -f "$MAP" ] || { echo "--map: no such file: $MAP" >&2; exit 2; }
+    LAUNCH_ARGS+=" map:=$MAP"
+  fi
+  if [ -n "$POSE" ]; then
+    [[ $POSE =~ ^-?[0-9.]+,-?[0-9.]+,-?[0-9.]+$ ]] || { echo "--pose: x,y,yaw numbers, e.g. 0.56,-2.63,1.52" >&2; exit 2; }
+    LAUNCH_ARGS+=" initial_pose:=$POSE"
+  fi
+  if [ "$task" = edu_reception ]; then
+    [ -n "$MAP" ] || { echo "edu_reception needs --map FILE (the Nav2 map yaml of the arena, e.g. ~/maps/roomtest_clean.yaml)" >&2; exit 2; }
+    [ -n "$HOST" ] && [ -n "$DRINK" ] || { echo "edu_reception needs --host NAME and --drink DRINK (announced 2 h before the test)" >&2; exit 2; }
+    [[ $HOST =~ ^[A-Za-z][A-Za-z\ -]{0,30}$ && $DRINK =~ ^[A-Za-z][A-Za-z\ -]{0,30}$ ]] || { echo "--host / --drink: letters, spaces and - only" >&2; exit 2; }
+    case $PRON in he|she|they) ;; *) echo "--pron: he, she or they" >&2; exit 2 ;; esac
+    LAUNCH_ARGS+=" start_spec:='{\"goal\":\"edu reception task\",\"steps\":[{\"macro\":\"hric_round\",\"args\":{\"host\":\"$HOST\",\"host_drink\":\"$DRINK\",\"host_pron\":\"$PRON\",\"living_place\":\"living_room\"}}]}'"
+  elif [ -n "$HOST$DRINK" ]; then
+    echo "--host / --drink / --pron only apply to edu_reception" >&2; exit 2
+  fi
+  for a in "${PASS[@]:-}"; do [ -n "$a" ] && LAUNCH_ARGS+=" $a"; done
+fi
+
 NAMES=() CMDS=() NOTES=()
 add() { NAMES+=("$1"); CMDS+=("$2"); }
 base() {
   add estop "python3 tools/estop/estop_node.py --port $(estop_port)"
-  add kobuki "ros2 launch kobuki_node kobuki_node-launch.py"
+  # the stock launch file opens /dev/ttyUSB0, which is the RPLIDAR on this robot (udev names: /dev/kobuki, /dev/rplidar): name the port
+  add kobuki "ros2 run kobuki_node kobuki_ros_node --ros-args --params-file $HOME/ros2_ws/install/kobuki_node/share/kobuki_node/config/kobuki_node_params.yaml -p device_port:=${KOBUKI_PORT:-/dev/kobuki}"
 }
 case $mode in
   base) base ;;
@@ -50,10 +96,14 @@ case $mode in
     case " $TASKS " in *" $task "*) ;; *) echo "task NAME must be one of: $TASKS" >&2; exit 2 ;; esac
     case " $ARM_TASKS " in *" $task "*) NOTES+=("this task uses the arm: start tools/arm/arm_up.sh (and tools/arm/arm_eye.sh) first; the arm still only moves when live: true") ;; esac
     base
-    add "$task" "ros2 launch framework_bringup $task.launch.py dry_run:=$([ -n "$MOVE" ] && echo false || echo true)" ;;
+    case " $ARM_DRIVER_TASKS " in *" $task "*)
+      NOTES+=("the arm driver starts with this task (tools/arm/arm_up.sh): Ctrl+C parks the arm first, which can take up to 2 minutes: do not unplug or cut the 12 V until 'stopped'; the arm still only moves when live: true")
+      add arm_up "tools/arm/arm_up.sh" ;; esac
+    add "$task" "ros2 launch framework_bringup $task.launch.py dry_run:=$([ -n "$MOVE" ] && echo false || echo true)$LAUNCH_ARGS" ;;
   *) sed -n 2,12p "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
 
+[ -n "$RVIZ" ] && add rviz "rviz2 -d $repo/tools/rviz/edu_view.rviz"     # map + costmaps + scan + every camera (tools/rviz/edu_view.rviz)
 for n in "${NOTES[@]:-}"; do [ -n "$n" ] && echo "NOTE: $n"; done
 for i in "${!NAMES[@]}"; do printf '%-9s %s\n' "${NAMES[$i]}" "${CMDS[$i]}"; done
 [ -n "$LIST" ] && exit 0
@@ -69,6 +119,7 @@ for i in "${!NAMES[@]}"; do
   n=${NAMES[$i]}
   : > "$logs/$n.log"
   # own session: Ctrl+C in this terminal must reach only this script, which then stops each group in order
+  [ "$n" = arm_up ] && armidx=${#pids[@]}
   setsid bash -c "cd '$repo'; source env.sh >/dev/null 2>&1; [ -f \"\$HOME/ros2_ws/install/setup.bash\" ] && source \"\$HOME/ros2_ws/install/setup.bash\"; exec ${CMDS[$i]}" \
     > "$logs/$n.log" 2>&1 &
   pids+=($!)
@@ -78,17 +129,25 @@ for i in "${!NAMES[@]}"; do
   sleep "${DELAY:-3}"
 done
 
-alive() { local p; for p in "${pids[@]}"; do kill -0 "$p" 2>/dev/null && return 0; done; return 1; }
+alive() { local p i=0; for p in "${pids[@]}"; do [ "$i" != "${armidx:--1}" ] && kill -0 "$p" 2>/dev/null && return 0; i=$((i+1)); done; return 1; }
 cleanup() {
   trap '' INT TERM
   trap - EXIT
   echo; echo "stopping: SIGINT to each program, then SIGTERM, then SIGKILL"
-  local p
-  for p in "${pids[@]}"; do kill -INT -- "-$p" 2>/dev/null; done
+  local p i=0
+  # arm_up.sh is a background job here, so it ignores SIGINT: it parks on ONE SIGTERM (a second one stops the driver at once)
+  for p in "${pids[@]}"; do if [ "$i" = "${armidx:--1}" ]; then kill -TERM -- "-$p" 2>/dev/null; else kill -INT -- "-$p" 2>/dev/null; fi; i=$((i+1)); done
+  i=0
   for _ in $(seq 1 16); do alive || break; sleep 0.5; done
-  for p in "${pids[@]}"; do kill -TERM -- "-$p" 2>/dev/null; done
+  for p in "${pids[@]}"; do [ "$i" != "${armidx:--1}" ] && kill -TERM -- "-$p" 2>/dev/null; i=$((i+1)); done
   for _ in $(seq 1 8); do alive || break; sleep 0.5; done
-  for p in "${pids[@]}"; do kill -KILL -- "-$p" 2>/dev/null; done
+  i=0; for p in "${pids[@]}"; do [ "$i" != "${armidx:--1}" ] && kill -KILL -- "-$p" 2>/dev/null; i=$((i+1)); done
+  if [ -n "${armidx:-}" ] && kill -0 "${pids[$armidx]}" 2>/dev/null; then
+    # arm_up.sh parks the arm slowly and only then stops the driver (torque off drops a raised arm): never TERM/KILL it, a second signal makes it stop the driver at once
+    echo "parking the arm (up to 2 minutes): do not unplug or cut the 12 V yet"
+    for _ in $(seq 1 240); do kill -0 "${pids[$armidx]}" 2>/dev/null || break; sleep 0.5; done
+    kill -0 "${pids[$armidx]}" 2>/dev/null && echo "WARNING: the arm is still parking or the park failed: support the arm; see $logs/arm_up.log"
+  fi
   kill "${tails[@]}" 2>/dev/null
   echo stopped
   exit 0

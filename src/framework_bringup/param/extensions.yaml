@@ -38,6 +38,7 @@ odom_extension_node:
     max_angular: 0.6
     kv: 0.8
     kw: 1.5
+    min_angular: 0.2        # rad/s floor while turning (a pure P term stalls under the Kobuki's dead band: RotateBy 0.31 rad took 13 s)
     default_timeout_sec: 60.0
     stale_sec: 0.5
     scan_topic: scan            # lidar guard for DriveDistance/NavigateTo: stop for an obstacle in the travel direction
@@ -68,6 +69,8 @@ pid_extension_node:
     scan_required: true         # no fresh scan = refuse to drive (real robot)
     scan_yaw_offset: 3.1416     # rad: lidar faces backwards on this robot (= base_to_laser yaw in navigation.yaml)
     blocked_give_up_sec: 3.0     # blocked this long -> the node fails instead of waiting forever
+    cam_height: 0.8              # m: RealSense lens above the floor (about, from memory, not measured); BackUpForFace uses it
+    vfov_deg: 42.0               # RealSense colour vertical field of view
     avoid_turn: 0.4              # rad/s: FollowTarget turns this fast toward the freer side when an obstacle (not the person) is ahead
 
 pose_extension_node:

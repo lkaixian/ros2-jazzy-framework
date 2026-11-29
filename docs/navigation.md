@@ -22,7 +22,7 @@ check `robot_radius` (0.18 m is a guess) in `param/nav2_params.yaml`.
 ## Run it on the robot
 ```
 export PATH=/usr/bin:$PATH; source env.sh                              # system Python first
-ros2 launch kobuki_node kobuki_node-launch.py                          # from ~/ros2_ws: odom -> base, commands/velocity
+tools/start.sh base --list   # prints the Kobuki command: it names /dev/kobuki (the stock launch file opens /dev/ttyUSB0, the lidar here)
 ros2 launch framework_bringup sensors.launch.py                        # RPLIDAR (sllidar_ros2) + RealSense
 ros2 launch framework_bringup extensions.launch.py cmd_vel_topic:=commands/velocity \
     enable_arm:=false enable_pose:=false enable_social:=false          # mux -> Kobuki, nav_extension
@@ -97,7 +97,8 @@ view (69 degrees) is assumed.
 ## Recoveries and people in the way
 `bt_navigator` uses `nav2_trees/navigate_to_pose_patient.xml`: Nav2's replanning tree without `BackUp` (the lidar is blind to the rear)
 and with 8 retries around a 5 s Wait, so a crowd in a doorway has time to move before the goal is aborted. An ABORTED goal still goes to
-the BT layer's `RecoveryPolicy`.
+the BT layer's `RecoveryPolicy`. The path is kept while `IsPathValid` holds (checked every 2 s) and re-planned only when it is blocked or the goal changes: a
+new path every second made the rotation shim re-check the heading each time. Simulation (`nav_dynamic_test.py crossing`, `door_crowd`) passes; the real robot is not measured (`tools/nav_trace.py`).
 
 ## Depth obstacles at the robot's full height (`depth_obstacles:=true`)
 The lidar sees one slice at ~14 cm; the robot is ~0.9 m tall with the arm folded. `navigation.launch.py depth_obstacles:=true` starts

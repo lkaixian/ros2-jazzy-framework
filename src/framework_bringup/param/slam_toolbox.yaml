@@ -13,7 +13,7 @@ slam_toolbox:
     odom_frame: odom
     map_frame: map
     base_frame: base
-    scan_topic: /scan
+    scan_topic: /scan_filtered     # without the robot's own rear stack (scan_mask_node)
     use_map_saver: false          # maps are saved through nav2's map_saver (SaveMap BT node)
     mode: mapping
 
