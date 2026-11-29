@@ -10,7 +10,9 @@ from nav2_msgs.action import NavigateToPose
 from nav2_msgs.srv import ClearEntireCostmap, SaveMap
 from rclpy.action import ActionClient
 from rclpy.duration import Duration
+from rclpy.qos import qos_profile_sensor_data
 from rclpy.time import Time
+from sensor_msgs.msg import LaserScan
 from std_msgs.msg import Empty
 from tf2_ros import Buffer, TransformException, TransformListener
 
@@ -34,7 +36,7 @@ class NavExtension(ExtensionExecutor):
         for k, v in {'nav2_action': 'navigate_to_pose', 'base_frame': 'base',
                      'global_frame': 'map', 'places_file': '', 'map_dir': '~/maps',
                      'default_timeout_sec': 180.0, 'tf_timeout_sec': 0.5,
-                     'initial_pose_topic': 'initialpose',
+                     'initial_pose_topic': 'initialpose', 'scan_topic': 'scan_filtered', 'scan_max_age_sec': 1.0, 'scan_yaw_offset': 3.1416,
                      'saver_service': 'map_saver/save_map',
                      'clear_local_service': 'local_costmap/clear_entirely_local_costmap',
                      'clear_global_service': 'global_costmap/clear_entirely_global_costmap'
@@ -48,6 +50,8 @@ class NavExtension(ExtensionExecutor):
         self.clear_local = self.create_client(ClearEntireCostmap, p('clear_local_service'))
         self.clear_global = self.create_client(ClearEntireCostmap, p('clear_global_service'))
         self.saver = self.create_client(SaveMap, p('saver_service'))
+        self.scan, self.scan_t = None, 0.0           # ApproachDirection measures how far the chair is on the lidar
+        self.create_subscription(LaserScan, p('scan_topic'), lambda m: (setattr(self, 'scan', m), setattr(self, 'scan_t', time.monotonic())), qos_profile_sensor_data)
         self.places, self.regions = {}, {}
         path = p('places_file') or default_places_file()
         try:
@@ -67,7 +71,8 @@ class NavExtension(ExtensionExecutor):
                          'ClearCostmaps': self._clear_costmaps,
                          'SaveMap': self._save_map,
                          'IsNearPose': self._is_near,
-                         'RememberPose': self._remember_pose}
+                         'RememberPose': self._remember_pose,
+                         'ApproachDirection': self._approach}
 
     # ------------------------------------------------------------------ helpers
     def robot_pose(self, frame=None):
@@ -158,6 +163,27 @@ class NavExtension(ExtensionExecutor):
             return False, f'no point inside region {place!r} could be reached: {msg}'
         x, y, yaw = self.places[place]
         return self._go(x, y, yaw, frame, timeout, ctl)
+
+    def _approach(self, ports, ctl):
+        """Drive up to whatever the lidar sees in this direction (radians left of the robot's heading, e.g. FindFreeSeat out_radians) and stop `stop_m` short of it,
+        facing it. The distance is the nearest lidar return within +-10 degrees of that bearing (a chair's legs show at the lidar's height); nothing within max_m = refuses."""
+        bearing = port_float(ports, 'radians', 0.0, lo=-3.2, hi=3.2)
+        stop, max_m = port_float(ports, 'stop_m', 0.9, lo=0.4, hi=3.0), port_float(ports, 'max_m', 3.5, lo=0.5, hi=8.0)
+        m = self.scan
+        if m is None or time.monotonic() - self.scan_t > self.get_parameter('scan_max_age_sec').value:
+            return False, 'no fresh lidar scan'
+        d = nl.sector_range(m.angle_min, m.angle_increment, m.ranges, bearing, 0.17, max(m.range_min, 0.25), min(m.range_max, max_m),
+                           self.get_parameter('scan_yaw_offset').value)
+        if d is None:
+            return False, f'the lidar sees nothing within {max_m:.1f} m in that direction'
+        pose = self.robot_pose()
+        if pose is None:
+            return False, 'no map->base transform (is the robot localised?)'
+        goal = nl.approach_goal(pose, bearing, d, stop)
+        if goal is None:
+            return True, f'already {d:.2f} m from it'
+        ok, msg = self._go(goal[0], goal[1], goal[2], self.get_parameter('global_frame').value, self._timeout(ports), ctl)
+        return ok, (f'next to it ({d:.2f} m away at first)' if ok else msg)
 
     def _set_initial_pose(self, ports, ctl):
         x, y = port_float(ports, 'x'), port_float(ports, 'y')

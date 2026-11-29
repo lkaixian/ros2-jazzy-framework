@@ -51,6 +51,28 @@ def goal_yaw(current, target, yaw=None, min_travel=0.05):
     return bearing(current, target)
 
 
+def sector_range(angle_min, angle_inc, ranges, centre, half, rmin=0.25, rmax=12.0, yaw_offset=0.0):
+    """Nearest valid scan return within `half` rad of the bearing `centre` (base frame, left positive), or None. yaw_offset = the lidar's yaw on the base
+    (this robot's lidar faces the rear: pi, = base_to_laser in navigation.yaml)."""
+    best = None
+    for i, r in enumerate(ranges):
+        if not (rmin <= r <= rmax):         # also drops inf / nan
+            continue
+        a = math.atan2(math.sin(angle_min + i * angle_inc + yaw_offset - centre), math.cos(angle_min + i * angle_inc + yaw_offset - centre))
+        if abs(a) <= half and (best is None or r < best):
+            best = r
+    return best
+
+
+def approach_goal(pose, bearing, dist, stop, min_travel=0.15):
+    """(x, y, yaw) to stand `stop` m short of something `dist` m away along `bearing` (rad left of the robot's heading), facing it; None when already that close."""
+    travel = dist - stop
+    if travel < min_travel:
+        return None
+    yaw = pose[2] + bearing
+    return pose[0] + travel * math.cos(yaw), pose[1] + travel * math.sin(yaw), yaw
+
+
 def _parse_polygon(name, raw):
     try:
         poly = [(float(x), float(y)) for x, y in raw]

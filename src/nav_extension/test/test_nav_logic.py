@@ -90,3 +90,26 @@ def test_region_is_a_polygon_place(tmp_path):
 def test_bad_polygons_are_refused(tmp_path, poly):
     with pytest.raises(nl.PlacesError):
         nl.load_places(write(tmp_path, f'places:\n  r: {{polygon: {poly}}}\n'))
+
+
+def test_approach_stops_short_of_the_nearest_return_in_the_bearing():
+    import math
+    inc = math.radians(1.0)
+    rng = [float('inf')] * 360
+    k = int(round((math.radians(30) - (-math.pi)) / inc))       # a chair leg 30 degrees to the left at 2.0 m
+    rng[k] = 2.0
+    d = nl.sector_range(-math.pi, inc, rng, math.radians(30), 0.17)
+    assert d == 2.0
+    assert nl.sector_range(-math.pi, inc, rng, math.radians(-60), 0.17) is None      # nothing that way
+    x, y, yaw = nl.approach_goal((1.0, 2.0, 0.0), math.radians(30), 2.0, 0.9)
+    assert abs(math.hypot(x - 1.0, y - 2.0) - 1.1) < 1e-9 and abs(yaw - math.radians(30)) < 1e-9
+    assert nl.approach_goal((0, 0, 0), 0.0, 1.0, 0.9) is None                           # already there
+
+
+def test_a_rear_facing_lidar_is_turned_by_its_yaw_offset():
+    import math
+    inc = math.radians(1.0)
+    rng = [float('inf')] * 360
+    rng[180] = 2.0                                   # lidar bearing 0 deg (index 180 from -pi) = straight BEHIND on this robot
+    assert nl.sector_range(-math.pi, inc, rng, math.pi, 0.17, yaw_offset=math.pi) == 2.0     # base bearing 180 deg
+    assert nl.sector_range(-math.pi, inc, rng, 0.0, 0.17, yaw_offset=math.pi) is None        # nothing ahead
