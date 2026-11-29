@@ -37,6 +37,10 @@ def generate_launch_description():
         'enable_arm': 'false',
         'enable_oak': 'false',
         'persons_topic': 'persons_ranged',
+        # the task is fixed (start_spec below: find up to 3 guests in the room and describe them), so no LLM turns text into a plan (enable_llm false: no llm_bridge).
+        # The one llama-server left is Qwen2.5-VL, only for DescribeWithVLM; Gemma is not started.
+        'enable_llm': 'false',
+        'llama_hf_repo': 'ggml-org/Qwen2.5-VL-7B-Instruct-GGUF:Q4_K_M',
         'max_runtime_sec': '360',
         'start_phrase': 'start the task,start task',
         'start_spec': '{"goal":"edu mates task","steps":[{"macro":"mates_round","args":{}}]}',

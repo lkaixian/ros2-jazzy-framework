@@ -6,7 +6,7 @@ from launch import LaunchDescription
 from launch.actions import ExecuteProcess, OpaqueFunction
 
 ARGS = ('start_llama_server', 'llama_model', 'llama_hf_repo', 'llama_port', 'llama_url',
-        'slm_model_path', 'max_attempts', 'dry_run', 'dry_run_exempt', 'auto_run', 'groot2', 'mode_gate', 'max_runtime_sec', 'wicl_memory', 'wicl_verbose', 'persons_topic')
+        'slm_model_path', 'max_attempts', 'dry_run', 'dry_run_exempt', 'auto_run', 'groot2', 'mode_gate', 'max_runtime_sec', 'wicl_memory', 'wicl_verbose', 'persons_topic', 'enable_llm')
 
 
 def _nodes(context):
@@ -33,9 +33,10 @@ def _nodes(context):
     wicl = (mem.strip().lower() == 'true' if mem is not None else bool(
         (load_yaml(param_path(context, 'pipeline.yaml')).get('orchestrator_node') or {})
         .get('ros__parameters', {}).get('memory_enabled', False)))
-    out.append(make_node(context, 'llm_bridge', 'llm_bridge_node', 'llm_bridge_node',
-                         'pipeline.yaml', {'llama_url': 'server_url'}, extra=derived,
-                         **({'remappings': [('bt/task', 'bt/task_ctx')]} if wicl else {})))
+    if (given(context, 'enable_llm') or 'true').strip().lower() != 'false':     # enable_llm:=false: fixed tasks (spec on bt/task_spec) need no text -> spec LLM
+        out.append(make_node(context, 'llm_bridge', 'llm_bridge_node', 'llm_bridge_node',
+                             'pipeline.yaml', {'llama_url': 'server_url'}, extra=derived,
+                             **({'remappings': [('bt/task', 'bt/task_ctx')]} if wicl else {})))
     P = 'pipeline.yaml'
     exempt = given(context, 'dry_run_exempt')   # comma list; a name no extension has (e.g. none) = nothing runs for real
     out += [
