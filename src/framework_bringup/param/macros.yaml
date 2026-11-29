@@ -413,7 +413,7 @@ macros:
                 success_count: 1
                 failure_count: 2
                 steps:
-                  - {node: WaitForTranscript, ports: {out_text: "{${slot}_heard}"}}
+                  - {node: WaitForTranscript, ports: {timeout_ms: "20000", out_text: "{${slot}_heard}"}}
                   - group: Sequence          # never succeeds: only the answer ends the Parallel (a dry-run FollowTarget returns at once and must not cut the listening short)
                     steps:
                       - {node: FollowTarget, ports: {until_cancelled: "true", search: "false", timeout_ms: "12000"}}
@@ -434,7 +434,7 @@ macros:
                 success_count: 1
                 failure_count: 2
                 steps:
-                  - {node: WaitForTranscript, ports: {out_text: "{${slot}_heard}"}}
+                  - {node: WaitForTranscript, ports: {timeout_ms: "20000", out_text: "{${slot}_heard}"}}
                   - group: Sequence          # never succeeds: only the answer ends the Parallel (a dry-run FollowTarget returns at once and must not cut the listening short)
                     steps:
                       - {node: FollowTarget, ports: {until_cancelled: "true", search: "false", timeout_ms: "12000"}}
@@ -555,7 +555,7 @@ macros:
                 success_count: 1
                 failure_count: 2
                 steps:
-                  - {node: WaitForTranscript, ports: {out_text: "{${slot}_heard}"}}
+                  - {node: WaitForTranscript, ports: {timeout_ms: "20000", out_text: "{${slot}_heard}"}}
                   - group: Sequence          # never succeeds: only the answer ends the Parallel (a dry-run FollowTarget returns at once and must not cut the listening short)
                     steps:
                       - {node: FollowTarget, ports: {until_cancelled: "true", search: "false", timeout_ms: "12000"}}
@@ -571,7 +571,7 @@ macros:
           - group: Sequence
             steps:
               - {node: Speak, ports: {text: "And how old are you, if you don't mind?"}}
-              - {node: WaitForTranscript, ports: {out_text: "{${slot}_heard}"}}
+              - {node: WaitForTranscript, ports: {timeout_ms: "20000", out_text: "{${slot}_heard}"}}
               - {node: ExtractAnswer, ports: {kind: age, text: "{${slot}_heard}", out_value: "{${slot}_age}"}}
           - {node: AlwaysSuccess}
       - group: Fallback          # the camera is low: a face needs distance; best effort
