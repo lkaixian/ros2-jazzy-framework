@@ -1,6 +1,8 @@
 <!--
   Nav2's navigate_to_pose_w_replanning_and_recovery.xml with the recoveries this robot can do safely:
   - no BackUp: the lidar is blind to the rear (the arm and its stack stand there), so reversing is driving blind;
+  - the path is KEPT while it stays valid (IsPathValid, checked every 2 s: a path blocked for ~2 s is re-planned, a new goal plans at once). Re-planning every second handed the
+    controller a new, slightly different path 1/s: its rotation shim re-checked the heading each time and the robot turned on the spot instead of driving;
   - more retries and a 5 s Wait between: a person or a crowd in the way usually walks off, so wait and re-plan instead of aborting after
     ~20 s (tested with scenarios/door_crowd.yaml, tools/integration/nav_dynamic_test.py door_crowd);
   - Spin stays (it turns inside the footprint and checks the costmap first), after a Wait so people can pass.
@@ -12,14 +14,28 @@
       <PipelineSequence name="NavigateWithReplanning">
         <ControllerSelector selected_controller="{selected_controller}" default_controller="FollowPath" topic_name="controller_selector"/>
         <PlannerSelector selected_planner="{selected_planner}" default_planner="GridBased" topic_name="planner_selector"/>
-        <RateController hz="1.0">
-          <RecoveryNode number_of_retries="1" name="ComputePathToPose">
-            <ComputePathToPose goal="{goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
-            <Sequence>
-              <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>
-              <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap"/>
-            </Sequence>
-          </RecoveryNode>
+        <RateController hz="0.5">
+          <Fallback name="ReplanIfPathInvalid">
+            <ReactiveSequence>
+              <Inverter>
+                <GlobalUpdatedGoal/>
+              </Inverter>
+              <IsPathValid path="{path}"/>
+            </ReactiveSequence>
+            <RecoveryNode number_of_retries="1" name="ComputePathToPose">
+              <Sequence name="PlanAndSmooth">
+                <ComputePathToPose goal="{goal}" path="{path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
+                <Fallback name="SmoothIfPossible">
+                  <SmoothPath unsmoothed_path="{path}" smoothed_path="{path}" smoother_id="sg_smoother" check_for_collisions="false" error_code_id="{smoother_error_code}"/>
+                  <AlwaysSuccess/>
+                </Fallback>
+              </Sequence>
+              <Sequence>
+                <WouldAPlannerRecoveryHelp error_code="{compute_path_error_code}"/>
+                <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap"/>
+              </Sequence>
+            </RecoveryNode>
+          </Fallback>
         </RateController>
         <RecoveryNode number_of_retries="1" name="FollowPath">
           <FollowPath path="{path}" controller_id="{selected_controller}" error_code_id="{follow_path_error_code}"/>
