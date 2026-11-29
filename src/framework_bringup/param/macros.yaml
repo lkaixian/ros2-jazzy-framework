@@ -771,7 +771,7 @@ macros:
       - {macro: say, args: {text: "Someone is at the door"}}
 
   offer_seat:
-    description: "Look for a free seat (chair, couch, bench), turning up to three quarter turns, and tell the guest to sit there and on which side it is; fails if none is found"
+    description: "Look for a free seat (chair, couch, bench), turning up to three quarter turns, drive up to it, point at it and tell the guest to sit there, then wait until the guest is seen sitting (asks once more; goes on after 30 s either way); fails if no seat is found"
     steps:
       - group: Fallback
         steps:
@@ -788,15 +788,39 @@ macros:
             steps:
               - {node: Speak, ports: {text: "Sorry, I can't see a free seat right now."}}
               - {node: AlwaysFailure}
-      - group: Fallback          # point at the seat with the arm (the rules say it must be pointed at); the base turns only for what the arm cannot reach, or the whole way without an arm
+      - group: Fallback          # go up to the free seat and point straight at it (the rules say it must be pointed at); if it cannot be reached, point from here
         steps:
           - group: Sequence
             steps:
-              - {node: ArmPoint, ports: {radians: "{seat_rad}", out_residual: "{seat_res}"}}
-              - {node: RotateBy, ports: {radians: "{seat_res}"}}
-          - {node: RotateBy, ports: {radians: "{seat_rad}"}}
+              - {node: ApproachDirection, ports: {radians: "{seat_rad}"}}
+              - group: Fallback
+                steps:
+                  - {node: ArmPoint, ports: {radians: "0"}}
+                  - {node: AlwaysSuccess}
+              - {node: Speak, ports: {text: "Please take a seat. The free seat is right here, the one I am pointing at."}}
+          - group: Sequence          # point from where the robot stands: the base turns only for what the arm cannot reach, or the whole way without an arm
+            steps:
+              - group: Fallback
+                steps:
+                  - group: Sequence
+                    steps:
+                      - {node: ArmPoint, ports: {radians: "{seat_rad}", out_residual: "{seat_res}"}}
+                      - {node: RotateBy, ports: {radians: "{seat_res}"}}
+                  - {node: RotateBy, ports: {radians: "{seat_rad}"}}
+                  - {node: AlwaysSuccess}
+              - {node: Speak, ports: {text: "Please take a seat. The {person} is free.", person: "{seat_where}"}}
+      - group: Fallback          # make sure the guest really sits (the caller parks the arm only after this: 15 s, one more request, 15 s, then on regardless)
+        steps:
+          - {node: WaitForSit, ports: {timeout_ms: "15000"}}
+          - group: Sequence
+            steps:
+              - {node: Speak, ports: {text: "Please sit down on the free seat I am pointing at."}}
+              - {node: WaitForSit, ports: {timeout_ms: "15000"}}
           - {node: AlwaysSuccess}
-      - {node: Speak, ports: {text: "Please take a seat. The {person} is free.", person: "{seat_where}"}}
+      - group: Fallback
+        steps:
+          - {node: Speak, ports: {text: "Thank you, enjoy your seat."}}
+          - {node: AlwaysSuccess}
 
   note_look:
     description: "Remember what is visible about the guest in front of the camera (glasses, hair colour, hat, earrings; else the colour of the top) under a slot, to tell it later; silent, and succeeds when nothing is certain"
@@ -858,6 +882,19 @@ macros:
       - {macro: meet_guest, args: {slot: "${slot}"}}
       - group: Fallback          # he / she / they and the age for the introduction and the description (from a vision-language model, else the face model; says they when unsure)
         steps:
+          - group: Sequence      # first the arm camera tilted up at the guest (head height; needs a taught look_pose, else ArmLook refuses and nothing moves); the arm is parked whether or not the description worked
+            steps:
+              - {node: ArmLook}
+              - group: Fallback
+                steps:
+                  - group: Sequence
+                    steps:
+                      - {node: DescribeWithVLM, ports: {source: arm, out_gender: "{${slot}_gender}", out_pronoun: "{${slot}_pron}", out_age: "{${slot}_age}"}}
+                      - {node: ArmPark, ports: {rate: "0.08"}}
+                  - group: Sequence
+                    steps:
+                      - {node: ArmPark, ports: {rate: "0.08"}}
+                      - {node: AlwaysFailure}
           - {node: DescribeWithVLM, ports: {out_gender: "{${slot}_gender}", out_pronoun: "{${slot}_pron}", out_age: "{${slot}_age}"}}
           - {node: EstimateGender, ports: {out_value: "{${slot}_gender}", out_pronoun: "{${slot}_pron}", out_age: "{${slot}_age}"}}
           - {node: AlwaysSuccess}
@@ -953,6 +990,7 @@ macros:
       - {macro: introduce_new_guest, args: {slot: guest1, host: "${host}", host_drink: "${host_drink}", host_pron: "${host_pron}"}}
       - {macro: offer_seat}
       - {macro: park_arm}
+      - {node: Speak, ports: {text: "Everyone, I will go back to the door now to invite the next guest."}}
       - {macro: receive_guest, args: {slot: guest2}}
       - {macro: guide_to, args: {place: "${living_place}"}}
       - {macro: introduce_new_guest, args: {slot: guest2, host: "${host}", host_drink: "${host_drink}", host_pron: "${host_pron}"}}

@@ -49,7 +49,7 @@ bt_slm_node:
 bt_validator_node:
   ros__parameters:
     max_depth: 12
-    max_nodes: 260          # the Education round macros expand to 150-210 nodes (hric_round 201 with gaze, describing and the follow check); LLM replies are bounded by the schema anyway
+    max_nodes: 340          # the Education round macros expand to 150-290 nodes (hric_round about 280 with gaze, pointing, describing and the follow check); LLM replies are bounded by the schema anyway
     labels: ""             # comma-separated DetectObject labels to accept until a detector announces its own
     places_file: ""        # "" = param/places.yaml: the place / first / second / from_place / to_place slots of the LLM schema only allow its names
     extensions_file: ""    # "" = param/extensions.yaml: put_place / PlaceObject.place only allow the arm places taught in arm_extension_node.places (none taught = free text)
@@ -227,6 +227,7 @@ odom_extension_node:
     max_angular: 0.6
     kv: 0.8
     kw: 1.5
+    min_angular: 0.2        # rad/s floor while turning (a pure P term stalls under the Kobuki's dead band: RotateBy 0.31 rad took 13 s)
     default_timeout_sec: 60.0
     stale_sec: 0.5
     scan_topic: scan            # lidar guard for DriveDistance/NavigateTo: stop for an obstacle in the travel direction
@@ -282,6 +283,8 @@ arm_extension_node:         # guarded arm (src/arm_control): moves nothing while
     health_max_age_sec: 5.0
     live: true             # true = really drive the arm (bt_executor dry_run:=false must also be set). Validate on hardware first.
     rate: 0.03              # rad/s of the furthest joint: the speed the park was validated at
+    point_rate: 0.12        # LOCAL TEST: pointing only, nothing held; steps 0.08 -> 0.12 -> 0.16 -> 0.2 (max 0.25), back off if "joint tracking error" shows. Do not commit
+    look_pose: [-0.052, -2.12, 1.299, 0.449]   # LOCAL: taught 'lookup' (~/arm_points.yaml 2026-11-29 20:49). ArmLook: arm tilted up so the arm camera sees a standing guest's face; unset = ArmLook refuses. Do not commit
     objects_topic: /objects                                              # LOCAL TEST: RealSense (was /arm_eye/objects)
     depth_topic: /camera/camera/aligned_depth_to_color/image_raw         # LOCAL TEST (was /arm_cam/stereo/image_raw)
     # Where the pick finds the object. arm_eye = the OAK on the gripper (blind inside ~0.36 m). base_camera = the RealSense bolted next to the
@@ -363,7 +366,7 @@ nav_extension_node:         # Nav2 BT nodes; needs navigation.launch.py (see doc
 audio_capture_node:
   ros__parameters:
     source: arecord         # arecord | file
-    device: "plughw:3,0"    # ALSA device (arecord -l). Laptop DMIC now; swap for the real mic, or "" = default
+    device: pipewire        # through PipeWire: its default source (the Unitek Y-247A adapter on this robot). A raw "plughw:N,M" is "busy" while PipeWire holds the card
     file: ""                # 16 kHz mono 16-bit WAV when source: file
     loop: false
     sample_rate: 16000
@@ -396,10 +399,10 @@ stt_node:
   ros__parameters:
     engine: faster_whisper  # faster_whisper | vosk | mock
     model: base.en          # portable default (downloads on first use); setup.sh writes the model chosen for this computer to models/local.yaml, which overrides this
-    language: ""
+    language: en            # the competition language; "" lets Whisper guess per utterance and it heard Malay, Russian subtitles and "waah waah" in a noisy room
     device: cpu             # cuda needs CUDA 12 cuBLAS + cuDNN 9; the node falls back to cpu/int8 if they are missing
     compute_type: int8
-    min_confidence: 0.0
+    min_confidence: 0.5     # live: ambient noise and the robot's own voice came out as "I'm not sure what it is." (0.30), "You are lovely, yeah." (0.49); real answers were 0.83-0.86
 
 transcript_to_task_node:
   ros__parameters:
@@ -586,10 +589,12 @@ cluster_scheduler_node:
 # door at x=5, y 2.2..3.6) - REPLACE them with places from your own map (read a pose with
 #   ros2 run tf2_ros tf2_echo map base
 # or use rviz "2D Goal Pose"). Names: letters, digits, underscore, hyphen. yaw in radians.
+# A REGION instead of a point: `room: {polygon: [[x, y], [x, y], [x, y], ...]}` (map frame, 3+ corners; or stand at each corner and run `python3 tools/place_here.py --corner room`).
+# NavigateToPlace then goes to the free point deepest inside it (the next one if Nav2 cannot reach it) and ends facing the way it travelled unless the entry has a yaw.
 places:
-  start: {x: 0.5, y: 0.5, yaw: 0.0}
+  start: {x: 0.56, y: -2.63, yaw: 1.52}
   left_room: {x: 3.0, y: 3.0, yaw: 0.0}
-  door: {x: 5.05, y: 2.9, yaw: 0.0}
+  door: {x: 1.61, y: -0.68, yaw: 0.25}
   right_room: {x: 9.5, y: 5.5, yaw: 1.57}
   far_corner: {x: 9.5, y: 0.5, yaw: 3.14}
 
@@ -599,7 +604,7 @@ places:
   bedroom: {x: 2.0, y: 6.5, yaw: 0.0}
   kitchen: {x: 8.5, y: 6.5, yaw: 3.14}
   office: {x: 2.0, y: 1.5, yaw: 0.0}
-  living_room: {x: 8.5, y: 1.5, yaw: 3.14}
+  living_room: {x: -0.54, y: -1.04, yaw: 3.07}
 # Locations ("(p)" = objects are placed there; the category it holds in brackets)
   bed: {x: 1.5, y: 7.0, yaw: 1.57}
   shelves: {x: 7.5, y: 7.2, yaw: 1.57}                # (p) food
