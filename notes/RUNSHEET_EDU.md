@@ -52,7 +52,8 @@ add `depth_obstacles:=true` to the `navigation.launch.py` line in step 3.
 tools/map_session.sh arena1              # drive with the keys it shows, come back to the start spot, quit teleop (Ctrl-C): saves ~/maps/arena1.yaml
 tools/map_session.sh --nav arena1 0,0,0  # navigate on it: robot standing where the mapping run started (x,y,yaw)
 ```
-Edit `src/framework_bringup/param/places.yaml` with the REAL poses (read them off rviz "Publish Point" or `ros2 topic echo /amcl_pose` with the robot standing there): `start`, `door`, `living_room`, and the three Find My Mates checkpoints (`coffee_table`, `dining_table`, `shelves` are placeholders: rename or keep the names and fix the numbers). No rebuild needed (symlink install).
+Save a place where the robot stands: `python3 tools/place_here.py door` (needs `--nav` running). A room as a region: stand at each corner and run `python3 tools/place_here.py --corner living_room` (3+ corners; the robot then goes to a free point anywhere inside; `--reset` starts over).
+Or edit `src/framework_bringup/param/places.yaml` with the REAL poses (read them off rviz "Publish Point" or `ros2 topic echo /amcl_pose` with the robot standing there): `start`, `door`, `living_room`, and the three Find My Mates checkpoints (`coffee_table`, `dining_table`, `shelves` are placeholders: rename or keep the names and fix the numbers). No rebuild needed (symlink install).
 ```bash
 ros2 run framework_bringup preflight     # re-check; then test one drive:
 python3 tools/edu/run_macro.py go_to_place place=living_room     # needs the full stack of step 4 running, dry_run:=false for it to move
@@ -72,7 +73,7 @@ python3 tools/hand/check.py                             # hold up five / three /
 # vision-language description (the planner's llama-server must say "loaded multimodal model" in /tmp/robot_start/*.log)
 python3 tools/edu/run_macro.py describe_person          # says what colour it sees; the Receptionist uses the full version
 ```
-Enrol the HOST once (the host sits in front of the camera, face visible, 1.5-3 m):
+Enrol the HOST once (the host sits in front of the camera, face visible, 1.5-3 m; faces are stored in `faces/<name>.npy`, started from the repo root; delete stray files there, e.g. `faces/not.npy`, before a run):
 ```bash
 python3 tools/edu/run_macro.py enroll_host host=John    # use the host name announced for the test (Liam, Noah, ... any word works)
 ```
@@ -104,7 +105,9 @@ Arm (only for the bag handover or seat pointing; never while someone stands with
 tools/arm/arm_up.sh                                              # terminal C: Ctrl+C parks the arm slowly; keep a hand on the 12 V supply
 tools/arm/arm_eye.sh                                             # terminal D (OAK eye, only if used)
 # src/framework_bringup/param/extensions.yaml: arm_extension_node live: true  (false = it only plans and prints DRY:), and dry_run:=false for the launch
-# pointing speed: point_rate 0.08 rad/s (validated rate is 0.03): raise in steps 0.03 -> 0.05 -> 0.08 and watch for "joint tracking error"
+# pointing speed: point_rate (default 0.08 rad/s, validated rate is 0.03): raise in steps 0.08 -> 0.12 -> 0.16 -> 0.2 (max 0.25) and watch for "joint tracking error"
+# live receptionist run: tools/start.sh base (one e-stop reader: check `pgrep -af '[e]stop_node'`), the launch with map:=$HOME/maps/<map>.yaml initial_pose:=x,y,yaw dry_run:=false, rviz2 -d $(ros2 pkg prefix nav2_bringup)/share/nav2_bringup/rviz/nav2_default_view.rviz
+# the arm points at the guest being introduced and at the host (enrolled face, else the nearest person) and at the free seat
 ```
 
 ## 6. Record and report (every rehearsal)
