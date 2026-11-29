@@ -26,20 +26,20 @@ from launch_ros.actions import Node
 def _lidar(context, cfg):
     lc = cfg['lidar']
     try:
-        pkg = share(lc['launch_package'])
+        share(lc['launch_package'])      # only checks that the package is installed
     except PackageNotFoundError:
         return [LogInfo(msg=f"[sensors] package {lc['launch_package']} not found: lidar NOT "
                             f'started (build ~/ros2_ws and source it first)')]
-    path = os.path.join(pkg, 'launch', lc['launch_file'])
-    args = {'serial_port': lc['serial_port'], 'serial_baudrate': str(lc['serial_baudrate']),
-            'frame_id': lc['frame_id'], 'angle_compensate': str(lc['angle_compensate']),
-            'scan_mode': lc['scan_mode']}
+    # The vendor launch file is the same single sllidar_node with these parameters (scan_mode is not passed there either), but it cannot be
+    # restarted: when the driver exits (USB hiccup, failed health check at start) /scan stays dead and AMCL never localises. So start the node here, respawned.
+    args = {'serial_port': lc['serial_port'], 'frame_id': lc['frame_id']}
     for arg, key in (('lidar_port', 'serial_port'), ('lidar_frame', 'frame_id')):
         v = given(context, arg)
         if v is not None:
             args[key] = v
-    return [IncludeLaunchDescription(PythonLaunchDescriptionSource(path),
-                                     launch_arguments=args.items())]
+    return [Node(package=lc['launch_package'], executable='sllidar_node', name='sllidar_node', output='screen', respawn=True, respawn_delay=2.0,
+                 parameters=[{'channel_type': 'serial', 'serial_port': args['serial_port'], 'serial_baudrate': int(lc['serial_baudrate']),
+                              'frame_id': args['frame_id'], 'inverted': False, 'angle_compensate': str(lc['angle_compensate']).lower() == 'true'}])]
 
 
 def _camera(context):
