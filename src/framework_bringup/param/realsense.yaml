@@ -15,5 +15,5 @@ rgb_camera.color_profile: 640,480,15
 depth_module.depth_profile: 640,480,15
 align_depth.enable: true            # publishes aligned_depth_to_color (used for RTAB-Map / ranging)
 pointcloud.enable: false            # big CPU/USB cost; enable only when you need the cloud
-initial_reset: false                # set true if the camera hangs after an unclean shutdown
+initial_reset: true               # the camera is reset once at start: after an unclean stop it stays in a half-open state and the node loops "Failed to start device: VIDIOC_S_FMT ... Input/output error" with a USB disconnect each time (2026-11-29 22:46, 25 disconnects in 53 s)
 publish_tf: true                    # camera_link -> camera_*_frame (base -> camera_link is in navigation.yaml)
