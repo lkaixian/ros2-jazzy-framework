@@ -1,5 +1,7 @@
 # RoboCup@Home Education: making Carry My Luggage, Find My Mates and Receptionist viable
 
+> **2026-11-29: Find My Mates is no longer a task; it is replaced by Restaurant** (tools/start.sh task restaurant, launch restaurant.launch.py). The Find My Mates parts below (and edu_mates.launch.py / mates_round) are kept for reference only and are not started by tools/start.sh any more.
+
 > **Update 2026-11-28 (same day):** steps 1 of section 5 are built: `edu_luggage` / `edu_mates` / `edu_reception` launch files, the spoken start signal, macros `luggage_round`, `mates_round` (+ `mates_visit`, `mates_report`),
 > the Receptionist door wait (`DetectPerson max_distance`), and the speech vocabulary (`param/vocab.yaml`, snapping, `kind=age`). Answers from the user: the start signal is a phrase we say ("start the task");
 > "description" in Find My Mates means what the robot asks and sees at each *checkpoint* (name, age, how they look) and reports with the location back at the operator; the bag is a backpack or a grocery bag with handles;
