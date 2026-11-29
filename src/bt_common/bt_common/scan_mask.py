@@ -17,8 +17,9 @@ from sensor_msgs.msg import LaserScan
 from tf2_ros import Buffer, TransformListener
 
 
-def mask_ranges(ranges, angle_min, angle_inc, lx, ly, lyaw, radius):
-    """ranges in the laser frame; (lx, ly, lyaw) = laser pose in the base frame. -> (ranges with the body beams = inf, count masked)."""
+def mask_ranges(ranges, angle_min, angle_inc, lx, ly, lyaw, radius, rear_radius=0.0, rear_x=-0.2):
+    """ranges in the laser frame; (lx, ly, lyaw) = laser pose in the base frame. -> (ranges with the body beams = inf, count masked).
+    rear_radius > radius: behind the base (x < rear_x) the mask reaches that far (the arm and its stack stand there: 0.32-0.44 m from the centre)."""
     r = np.asarray(ranges, dtype=np.float64)
     a = angle_min + np.arange(len(r)) * angle_inc
     ok = np.isfinite(r)
@@ -26,7 +27,8 @@ def mask_ranges(ranges, angle_min, angle_inc, lx, ly, lyaw, radius):
     px, py = rr * np.cos(a), rr * np.sin(a)
     c, s = math.cos(lyaw), math.sin(lyaw)
     bx, by = lx + px * c - py * s, ly + px * s + py * c
-    inside = ok & (bx * bx + by * by < radius * radius)
+    d2 = bx * bx + by * by
+    inside = ok & ((d2 < radius * radius) | ((bx < rear_x) & (d2 < rear_radius * rear_radius)))
     out = r.copy()
     out[inside] = np.inf
     return out, int(inside.sum())
@@ -36,10 +38,11 @@ class ScanMaskNode(Node):
     def __init__(self):
         super().__init__('scan_mask_node')
         for k, v in dict(input_topic='scan', output_topic='scan_filtered', base_frame='base', mask_radius=0.27,
-                         tf_wait_sec=5.0).items():
+                         mask_rear_radius=0.46, mask_rear_x=-0.2, tf_wait_sec=5.0).items():
             self.declare_parameter(k, v)
         p = lambda k: self.get_parameter(k).value  # noqa: E731
         self.base, self.radius, self.wait = p('base_frame'), float(p('mask_radius')), float(p('tf_wait_sec'))
+        self.rear_r, self.rear_x = float(p('mask_rear_radius')), float(p('mask_rear_x'))
         self.buf = Buffer()
         self.listener = TransformListener(self.buf, self)
         self.pose, self.t0, self.warned = None, time.monotonic(), False
@@ -67,7 +70,7 @@ class ScanMaskNode(Node):
                 self.warned = True
             self.pub.publish(m)
             return
-        out, _ = mask_ranges(m.ranges, m.angle_min, m.angle_increment, *self.pose, self.radius)
+        out, _ = mask_ranges(m.ranges, m.angle_min, m.angle_increment, *self.pose, self.radius, self.rear_r, self.rear_x)
         o = LaserScan()
         o.header, o.angle_min, o.angle_max, o.angle_increment = m.header, m.angle_min, m.angle_max, m.angle_increment
         o.time_increment, o.scan_time, o.range_min, o.range_max = m.time_increment, m.scan_time, m.range_min, m.range_max
