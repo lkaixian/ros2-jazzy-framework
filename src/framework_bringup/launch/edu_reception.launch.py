@@ -5,7 +5,7 @@ and the other guest (name and favourite drink), offer a free seat, and describe 
   say "start the task"                                             # the only thing that starts it
   ros2 launch ... start_spec:='{"goal":"edu reception task","steps":[{"macro":"hric_round","args":{"host":"John","living_place":"living_room"}}]}'   # the host's real name
 
-Starts: audio (microphone, doorbell sound event, STT, TTS), faces, objects (seats), person + pose + depth, Nav2, sensors, social extension. arm_extension runs (extensions.yaml live: false = it only plans and prints DRY:) because the plan names ArmPoint and ArmPark and the validator refuses a plan whose nodes no running extension
+Starts: audio (microphone, doorbell sound event, STT, TTS), the arm camera (OAK; with tools/start.sh the arm driver too), faces, objects (seats), person + pose + depth, Nav2, sensors, social extension. arm_extension runs (extensions.yaml live: false = it only plans and prints DRY:) because the plan names ArmPoint and ArmPark and the validator refuses a plan whose nodes no running extension
 advertises; the arm driver and live: true make it point. The door is open by default and the robot does not open it. Plan: macro hric_round (it says it is starting; per guest: go to the door and wait for a person within 2.5 m or the bell, welcome,
 face them, ask name and drink, remember the look; lead to the living room, introduce to the host, offer a seat; guest 2 is introduced to guest 1 with name and drink and
 told how guest 1 looks).
@@ -41,7 +41,8 @@ def generate_launch_description():
         'enable_nav': 'true',
         'enable_social': 'true',
         'enable_arm': 'true',
-        'enable_oak': 'false',
+        'enable_oak': 'true',               # the arm camera: ArmLook tilts the arm up and the VLM describes the guest from its picture
+        'mode_gate': 'true',             # refuse to start the plan while robot/mode is not run_ok (e-stop reader silent, stop latched): a silent latch looked like a stalled Nav2
         'max_runtime_sec': '600',
         'start_phrase': 'start the task,start task',
         'start_spec': '{"goal":"edu reception task","steps":[{"macro":"hric_round","args":{}}]}',
