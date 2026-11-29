@@ -56,6 +56,7 @@ whitelist:
   - find_waving_person
   - assist_waving_person
   - take_order
+  - ask_more
   - tell_order
   - serve_order
   - serve_order_tray
@@ -1048,8 +1049,26 @@ macros:
       - {macro: approach_person}
       - {macro: say, args: {text: "Hello, how can I help you?"}}
 
+  ask_more:
+    description: "Restaurant: ask 'Is there anything else?' and add the answer to the order remembered under the slot; FAILS when the customer says no / nothing / that's all (or says nothing), which ends the asking"
+    params: {slot: {default: customer1}}
+    example_args: {slot: customer1}
+    steps:
+      - {node: Speak, ports: {text: "Is there anything else?"}}
+      - {node: WaitForTranscript, ports: {timeout_ms: "12000", out_text: "{${slot}_more}"}}
+      - {node: ExtractAnswer, ports: {kind: anything, text: "{${slot}_more}", out_value: "{${slot}_more}"}}
+      - group: Fallback          # a bare "yes" only says there is more: ask what
+        steps:
+          - group: Sequence
+            steps:
+              - {node: ExtractAnswer, ports: {kind: "yes", text: "{${slot}_more}"}}
+              - {node: Speak, ports: {text: "What else would you like?"}}
+              - {node: WaitForTranscript, ports: {timeout_ms: "12000", out_text: "{${slot}_more}"}}
+          - {node: AlwaysSuccess}
+      - {node: AppendText, ports: {text: "{${slot}_order}", add: "{${slot}_more}", out_text: "{${slot}_order}"}}
+
   take_order:
-    description: "Ask a customer what they want, repeat it back and ask for a yes before accepting it (up to 3 tries); remembers it under a slot (customer1, customer2...)"
+    description: "Ask a customer what they want, then 'Is there anything else?' (up to two more items; a no ends it), repeat the WHOLE order back and ask for a yes (up to 3 tries from the start); remembers it under a slot (customer1, customer2...)"
     params: {slot: {default: customer1}}
     example_args: {slot: customer1}
     steps:
@@ -1059,9 +1078,16 @@ macros:
           - group: Sequence
             steps:
               - {node: Speak, ports: {text: "Hello, what would you like to order?"}}
-              - {node: WaitForTranscript, ports: {out_text: "{${slot}_order}"}}
-              - {node: Speak, ports: {text: "You would like: {person}. Is that right? Please say yes or no.", person: "{${slot}_order}"}}
-              - {node: WaitForTranscript, ports: {out_text: "{${slot}_reply}"}}
+              - {node: WaitForTranscript, ports: {timeout_ms: "20000", out_text: "{${slot}_order}"}}
+              - group: Fallback          # up to two more items: the first "no" ends the asking
+                steps:
+                  - group: Sequence
+                    steps:
+                      - {macro: ask_more, args: {slot: "${slot}"}}
+                      - {macro: ask_more, args: {slot: "${slot}"}}
+                  - {node: AlwaysSuccess}
+              - {node: Speak, ports: {text: "So your order is: {person}. Is that right? Please say yes or no.", person: "{${slot}_order}"}}
+              - {node: WaitForTranscript, ports: {timeout_ms: "15000", out_text: "{${slot}_reply}"}}
               - {node: ExtractAnswer, ports: {kind: "yes", text: "{${slot}_reply}"}}
           - group: Sequence
             steps:
@@ -1107,26 +1133,34 @@ macros:
     params: {slot: {default: customer1}, n: {default: "1"}}
     example_args: {slot: customer1, n: "1"}
     steps:
-      - group: Fallback
+      - group: Fallback          # an item that is not in the order is skipped; an item that IS in the order but could not be served FAILS (serve_order then falls back to the tray)
         steps:
+          - {node: IsEmpty, ports: {value: "{${slot}_item${n}}"}}
           - group: Sequence
             steps:
-              - {node: IsSet, ports: {value: "{${slot}_item${n}}"}}
               - {node: NavigateToPose, ports: {x: "{bar_px}", y: "{bar_py}", yaw: "{bar_pyaw}"}}
               - {macro: pick_object, args: {label: "{${slot}_item${n}}"}}
               - {node: NavigateToPose, ports: {x: "{${slot}_px}", y: "{${slot}_py}", yaw: "{${slot}_pyaw}"}}
               - {macro: put_down, args: {place: table}}
-          - {node: AlwaysSuccess}
 
   serve_order:
     description: "Restaurant with the arm: serve up to three items of the remembered order (see ExtractOrder), one trip each: pick at the Kitchen-bar, put down on the customer's table. Then say it is served"
     params: {slot: {default: customer1}}
     example_args: {slot: customer1}
     steps:
-      - {macro: serve_item, args: {slot: "${slot}", n: "1"}}
-      - {macro: serve_item, args: {slot: "${slot}", n: "2"}}
-      - {macro: serve_item, args: {slot: "${slot}", n: "3"}}
-      - {node: Speak, ports: {text: "Your order is on the table. Enjoy!"}}
+      - group: Fallback          # the arm first; no recognised item, or any item the arm could not serve: the tray way (the barman puts it on the tray), arm folded first
+        steps:
+          - group: Sequence
+            steps:
+              - {node: IsSet, ports: {value: "{${slot}_item1}"}}
+              - {macro: serve_item, args: {slot: "${slot}", n: "1"}}
+              - {macro: serve_item, args: {slot: "${slot}", n: "2"}}
+              - {macro: serve_item, args: {slot: "${slot}", n: "3"}}
+              - {node: Speak, ports: {text: "Your order is on the table. Enjoy!"}}
+          - group: Sequence
+            steps:
+              - {macro: park_arm}
+              - {macro: serve_order_tray, args: {slot: "${slot}"}}
 
   restaurant_round:
     description: "Restaurant for two customers, one after the other: a customer waves, walk up, remember where they are, take and confirm the order, go back to the Kitchen-bar (remembered at the start) and tell it, pick each item (up to three) from the Kitchen-bar with the arm and put it on the customer's table (serve_order_tray = the no-arm tray fallback)"
@@ -1135,6 +1169,7 @@ macros:
       - {macro: find_waving_person}
       - {macro: approach_person}
       - {macro: see_customer}
+      - {macro: note_look, args: {slot: customer1}}
       - {node: RememberPose, ports: {out_x: "{customer1_px}", out_y: "{customer1_py}", out_yaw: "{customer1_pyaw}"}}
       - {macro: take_order, args: {slot: customer1}}
       - {node: NavigateToPose, ports: {x: "{bar_px}", y: "{bar_py}", yaw: "{bar_pyaw}"}}
@@ -1147,6 +1182,7 @@ macros:
       - {macro: find_waving_person}
       - {macro: approach_person}
       - {macro: see_customer}
+      - {macro: note_look, args: {slot: customer2}}
       - {node: RememberPose, ports: {out_x: "{customer2_px}", out_y: "{customer2_py}", out_yaw: "{customer2_pyaw}"}}
       - {macro: take_order, args: {slot: customer2}}
       - {node: NavigateToPose, ports: {x: "{bar_px}", y: "{bar_py}", yaw: "{bar_pyaw}"}}
