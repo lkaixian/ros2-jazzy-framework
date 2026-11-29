@@ -40,7 +40,9 @@ def usable(box, min_h=64, min_w=32):
 class Reid:
     def __init__(self, path):
         import onnxruntime as ort
-        self.session = ort.InferenceSession(path, providers=['CPUExecutionProvider'])   # ~5 ms per crop; keeps the GPU for YOLO
+        opts = ort.SessionOptions()
+        opts.intra_op_num_threads = 2      # the default (every core) spin-waits: 13 ms wall but 180 ms of CPU per crop measured here, which starved Nav2; 2 threads = 24 ms, 48 ms CPU
+        self.session = ort.InferenceSession(path, opts, providers=['CPUExecutionProvider'])   # keeps the GPU for YOLO
 
     def embed(self, crops):
         """-> N x 512 unit vectors (empty list for no crops)."""
