@@ -28,3 +28,26 @@ def test_every_task_launch_it_names_exists_and_an_unknown_task_is_refused():
         assert os.path.exists(os.path.join(ROOT, 'src', 'framework_bringup', 'launch', f'{t}.launch.py')), t
         assert f'{t}.launch.py' in run('task', t).stdout
     assert run('task', 'nope').returncode == 2
+
+
+def test_the_reception_task_starts_the_arm_driver_before_the_launch():
+    out = run('task', 'edu_reception', '--list', '--map', os.path.join(ROOT, 'README.md'), '--host', 'John', '--drink', 'milk').stdout
+    assert out.index('arm_up    tools/arm/arm_up.sh') < out.index('edu_reception.launch.py')
+
+
+def test_the_reception_task_takes_the_map_pose_and_host_facts_and_refuses_without_them(tmp_path):
+    import json
+    import re
+    m = tmp_path / 'arena.yaml'
+    m.write_text('image: a.pgm\n')
+    out = run('task', 'edu_reception', '--list', '--map', str(m), '--pose', '0.5,-2.6,1.5', '--host', 'Mary Ann', '--drink', 'orange juice', '--pron', 'she')
+    line = [x for x in out.stdout.splitlines() if x.startswith('edu_reception')][0]
+    assert f'map:={m}' in line and 'initial_pose:=0.5,-2.6,1.5' in line and 'dry_run:=true' in line
+    args = json.loads(re.search(r"start_spec:='(.*)'", line).group(1))['steps'][0]['args']
+    assert args['host'] == 'Mary Ann' and args['host_drink'] == 'orange juice' and args['host_pron'] == 'she'
+    assert run('task', 'edu_reception', '--list').returncode == 2                                  # no map
+    assert run('task', 'edu_reception', '--list', '--map', str(m), '--host', 'x";rm', '--drink', 'b').returncode == 2
+
+
+def test_find_my_mates_is_gone_from_the_start_script():
+    assert run('task', 'edu_mates', '--list').returncode == 2

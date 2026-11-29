@@ -106,7 +106,8 @@ tools/arm/arm_up.sh                                              # terminal C: C
 tools/arm/arm_eye.sh                                             # terminal D (OAK eye, only if used)
 # src/framework_bringup/param/extensions.yaml: arm_extension_node live: true  (false = it only plans and prints DRY:), and dry_run:=false for the launch
 # pointing speed: point_rate (default 0.08 rad/s, validated rate is 0.03): raise in steps 0.08 -> 0.12 -> 0.16 -> 0.2 (max 0.25) and watch for "joint tracking error"
-# live receptionist run: tools/start.sh base (one e-stop reader: check `pgrep -af '[e]stop_node'`), the launch with map:=$HOME/maps/<map>.yaml initial_pose:=x,y,yaw dry_run:=false, rviz2 -d $(ros2 pkg prefix nav2_bringup)/share/nav2_bringup/rviz/nav2_default_view.rviz
+# live receptionist run, ONE command (e-stop reader, Kobuki, arm driver, launch; refuses a second e-stop reader): tools/start.sh task edu_reception --move --rviz --map ~/maps/roomtest_clean.yaml --pose 0.56,-2.63,1.52 --host John --drink milk --pron he
+# (before that: tools/stop_all.sh if anything is running). The older way, in separate terminals: tools/start.sh base, the launch with map:=$HOME/maps/<map>.yaml initial_pose:=x,y,yaw dry_run:=false, rviz2 -d $(ros2 pkg prefix nav2_bringup)/share/nav2_bringup/rviz/nav2_default_view.rviz
 # the arm points at the guest being introduced and at the host (enrolled face, else the nearest person) and at the free seat
 ```
 
