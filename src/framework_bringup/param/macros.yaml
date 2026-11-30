@@ -1004,8 +1004,12 @@ macros:
                         steps:
                           - group: Sequence
                             steps:
-                              - {node: DescribeWithVLM, ports: {source: arm, looks: "1", out_text: "{${slot}_look}", out_gender: "{${slot}_gender}", out_pronoun: "{${slot}_pron}", out_age: "{${slot}_age}"}}
+                              - {node: DescribeWithVLM, ports: {source: arm, looks: "1", timeout_sec: "20", out_text: "{${slot}_look}", out_gender: "{${slot}_gender}", out_pronoun: "{${slot}_pron}", out_age: "{${slot}_age}"}}
                               - {node: EnrollFace, ports: {source: arm, best_effort: "true", person: "{${slot}_name}"}}      # the face from the arm camera, tilted up at the guest (the base camera is too low)
+                          - group: Sequence          # the vision model was too slow or saw nothing: the quick face-segmentation description from the same picture (glasses, hair colour, hat, earrings; tens of ms)
+                            steps:
+                              - {node: DescribeAttributes, ports: {source: arm, out_text: "{${slot}_look}"}}
+                              - {node: EnrollFace, ports: {source: arm, best_effort: "true", person: "{${slot}_name}"}}
                           - group: Sequence
                             steps:
                               - {node: Speak, ports: {text: "I cannot see you clearly. Please stand a little bit behind and look at me."}}
@@ -1041,7 +1045,7 @@ macros:
         steps:
           - {node: ArmPoint, ports: {who: "{${slot}_name}"}}
           - {node: AlwaysSuccess}
-      - {node: Speak, ports: {text: "Hi ${host}, I'd like you to meet {person}. {pron} likes to drink {detail}.", person: "{${slot}_name}", pron: "{${slot}_pron}", detail: "{${slot}_drink}"}}
+      - {node: Speak, ports: {text: "Hi ${host}, I'd like you to meet {person}. {person} likes to drink {detail}.", person: "{${slot}_name}", detail: "{${slot}_drink}"}}      # the name, not he / she: the quick description has no gender
       - {node: Speak, ports: {text: "Everyone, this is {person}.", person: "{${slot}_name}"}}
       - {macro: tell_look, args: {slot: "${slot}"}}      # what the arm camera / vision model saw (glasses, shirt, hair, accessories); silent when nothing was certain
       - {macro: look_at_guest, args: {slot: "${slot}"}}
@@ -1073,14 +1077,14 @@ macros:
           - {node: ArmPoint, ports: {who: "{${a}_name}"}}
           - {node: AlwaysSuccess}
       - {node: Speak, ports: {text: "Hi {person}, I'd like you to meet {detail}.", person: "{${b}_name}", detail: "{${a}_name}"}}
-      - {node: Speak, ports: {text: "By the way, {pron} likes to drink {detail}.", pron: "{${a}_pron}", detail: "{${a}_drink}"}}
+      - {node: Speak, ports: {text: "By the way, {person} likes to drink {detail}.", person: "{${a}_name}", detail: "{${a}_drink}"}}
       - {macro: look_at_guest, args: {slot: "${a}"}}
       - group: Fallback
         steps:
           - {node: ArmPoint, ports: {who: "{${b}_name}"}}
           - {node: AlwaysSuccess}
       - {node: Speak, ports: {text: "Hi {person}, I'd like you to meet {detail}.", person: "{${a}_name}", detail: "{${b}_name}"}}
-      - {node: Speak, ports: {text: "By the way, {pron} likes to drink {detail}.", pron: "{${b}_pron}", detail: "{${b}_drink}"}}
+      - {node: Speak, ports: {text: "By the way, {person} likes to drink {detail}.", person: "{${b}_name}", detail: "{${b}_drink}"}}
 
 
   enroll_host:

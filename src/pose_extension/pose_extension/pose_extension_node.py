@@ -98,6 +98,7 @@ class PoseExtension(ExtensionExecutor):
                                  QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.create_subscription(FaceArray, self.get_parameter('faces_topic').value,
                                  lambda m: self.last.__setitem__('faces', (time.monotonic(), m)), 10)
+        self.create_subscription(FaceArray, 'faces_arm', lambda m: self.last.__setitem__('arm_faces', (time.monotonic(), m)), 10)
         self.create_subscription(Image, self.get_parameter('image_topic').value,
                                  lambda m: self.last.__setitem__('image', (time.monotonic(), m)), qos_profile_sensor_data)
         self.create_subscription(Image, self.get_parameter('arm_image_topic').value,      # the OAK on the gripper: a head-height view once the arm looks up (ArmLook)
@@ -189,6 +190,8 @@ class PoseExtension(ExtensionExecutor):
     def _attributes(self, ports, ctl):
         """Glasses / hair colour / hat / earrings of the biggest confident face, from the latest camera frame (see attributes.py)."""
         from yolo11_common.base_node import image_to_bgr
+        if port_str(ports, 'source', '') == 'arm':
+            return self._attributes_arm()
         mc = port_float(ports, 'min_conf', 0.6, lo=0.0, hi=1.0)
         faces, img = self._fresh('faces'), self._fresh('image')
         if faces is None or img is None:
@@ -211,6 +214,33 @@ class PoseExtension(ExtensionExecutor):
                               hair=a['hair'], glasses=a['glasses'] if a['glasses'] == 'yes' else '')
         if not text:
             return False, 'nothing certain about this face'
+        return True, text, {'out_text': text, 'out_glasses': a['glasses'], 'out_hair': a['hair']}
+
+    def _attributes_arm(self):
+        """DescribeAttributes source=arm: the fast, server-free description (tens of ms): the biggest face the arm camera sees (face_recognition publishes faces_arm), its head cropped
+        from the upright arm picture and run through the face-parsing model (see attributes.py). A face narrower than min_face_px, or any attribute not certain, is left out."""
+        from yolo11_common.base_node import image_to_bgr
+        img, faces = self._fresh('arm_image'), self._fresh('arm_faces')
+        if img is None or faces is None:
+            return False, 'no recent arm-camera picture or face detections'
+        big = [f for f in faces.faces if f.confidence >= 0.5 and f.x_max - f.x_min >= self.get_parameter('min_face_px').value]
+        if not big:
+            return False, 'no face close enough in the arm camera'
+        f = max(big, key=lambda f: (f.x_max - f.x_min) * (f.y_max - f.y_min))
+        frame = image_to_bgr(img)
+        if int(self.get_parameter('arm_image_rotate').value) == 180:
+            frame = cv2.rotate(frame, cv2.ROTATE_180)
+        sx, sy = frame.shape[1] / max(1, faces.image_width), frame.shape[0] / max(1, faces.image_height)
+        box = (f.x_min * sx, f.y_min * sy, f.x_max * sx, f.y_max * sy)
+        x1, y1, x2, y2 = attributes.head_crop(box, frame.shape[1], frame.shape[0])
+        crop = frame[y1:y2, x1:x2]
+        try:
+            a = attributes.attributes(self.parser.parse(crop), crop, (box[2] - box[0]) * (box[3] - box[1]))
+        except RuntimeError as e:
+            return False, str(e)
+        text = attributes.sentence(a)
+        if not text:
+            return False, 'nothing certain about the face in the arm camera'
         return True, text, {'out_text': text, 'out_glasses': a['glasses'], 'out_hair': a['hair']}
 
     def _on_odom(self, m):
@@ -344,6 +374,7 @@ class PoseExtension(ExtensionExecutor):
         unique descriptions. The server is vlm_url (llama-server with Gemma 4 E4B + mmproj)."""
         from yolo11_common.base_node import image_to_bgr
         looks_n = int(port_float(ports, 'looks', 2, lo=1, hi=4))
+        self._vlm_timeout = port_float(ports, 'timeout_sec', self.get_parameter('vlm_timeout_sec').value, lo=3.0, hi=300.0)
         if port_str(ports, 'source', '') == 'arm':
             return self._describe_arm(looks_n, ctl)
         results = []
@@ -359,7 +390,7 @@ class PoseExtension(ExtensionExecutor):
             if crop.size == 0:
                 return False, 'the person is outside the picture'
             try:
-                results.append(vlm.parse(vlm.ask(self.get_parameter('vlm_url').value, crop, self.get_parameter('vlm_timeout_sec').value)))
+                results.append(vlm.parse(vlm.ask(self.get_parameter('vlm_url').value, crop, self._vlm_timeout)))
             except RuntimeError as e:
                 return False, str(e)
             if k < looks_n - 1:
@@ -416,7 +447,7 @@ class PoseExtension(ExtensionExecutor):
                 frame = cv2.rotate(frame, cv2.ROTATE_180)
             try:
                 t0 = time.monotonic()
-                results.append(vlm.parse(vlm.ask(self.get_parameter('vlm_url').value, frame, self.get_parameter('vlm_timeout_sec').value)))
+                results.append(vlm.parse(vlm.ask(self.get_parameter('vlm_url').value, frame, self._vlm_timeout)))
                 self.get_logger().info(f'vision look took {time.monotonic() - t0:.1f} s')      # how slow the server really is under load
             except RuntimeError as e:
                 return False, f'{e} (after {time.monotonic() - t0:.0f} s)'

@@ -35,6 +35,7 @@ class FaceRecognitionNode(Yolo11Node):
         self.pub = self.create_publisher(FaceArray, 'faces', 10)
         self.create_service(Enroll, 'face/enroll', self._on_enroll)
         self.create_service(Enroll, 'face/enroll_arm', lambda req, res: self._on_enroll(req, res, arm=True))
+        self.arm_pub = self.create_publisher(FaceArray, 'faces_arm', 1)     # face boxes of the arm camera (upright picture): DescribeAttributes source=arm crops the head with them
         if self.get_parameter('arm_image_topic').value:
             from rclpy.qos import qos_profile_sensor_data
             from sensor_msgs.msg import Image
@@ -57,6 +58,13 @@ class FaceRecognitionNode(Yolo11Node):
             self.get_logger().warn(str(e), throttle_duration_sec=5.0)
             return
         boxes = self.model.predict(frame, conf=self.conf, device=self.device, verbose=False)[0].boxes
+        out = FaceArray()
+        out.header = msg.header
+        out.image_height, out.image_width = frame.shape[:2]
+        for b in boxes:
+            x1, y1, x2, y2 = (float(v) for v in b.xyxy[0])
+            out.faces.append(Face(confidence=float(b.conf), x_min=x1, y_min=y1, x_max=x2, y_max=y2, identity='unknown'))
+        self.arm_pub.publish(out)
         best = max(boxes, key=lambda b: float((b.xyxy[0][2] - b.xyxy[0][0]) * (b.xyxy[0][3] - b.xyxy[0][1])), default=None)
         if best is None:
             return
