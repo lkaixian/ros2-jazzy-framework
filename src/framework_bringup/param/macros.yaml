@@ -732,6 +732,8 @@ macros:
         steps:
           - {node: PickObject, ports: {label: handbag}}
           - {node: PickObject, ports: {label: backpack}}
+          - {node: PickObject, ports: {label: suitcase}}
+          - {node: PickObject, ports: {label: laptop}}      # a black paper bag with handles is called laptop by the detector
 
   pick_bag_from_host:
     description: "Carry My Luggage, the bag is out of the arm's reach (on the floor): ask the host to lift it by the handle and hold it out in front of the gripper, then grasp it closed loop on the arm camera; FAILS (so the plan tries the handle-in-gripper handover) when the arm still cannot get it"
@@ -761,7 +763,7 @@ macros:
           - group: Fallback
             retry: 10
             steps:
-              - {node: PointedObject, ports: {out_place: "{bag_place}"}}
+              - {node: PointedObject, ports: {labels: "backpack,handbag,suitcase,laptop", out_place: "{bag_place}"}}
               - group: Sequence
                 steps:
                   - {node: Sleep, ports: {msec: "1500"}}

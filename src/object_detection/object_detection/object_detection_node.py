@@ -1,4 +1,5 @@
 import json
+import os
 
 from object_detection_msgr.msg import Object, ObjectArray
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
@@ -11,6 +12,9 @@ class ObjectDetectionNode(Yolo11Node):
     def __init__(self):
         super().__init__('object_detection_node', 'yolo26s.pt')
         self.pub = self.create_publisher(ObjectArray, 'objects', 10)
+        if os.environ.get('OBJECT_CONF'):      # per task: tools/start.sh sets it for the luggage tasks (a paper bag scores 0.3 as 'laptop', below the default 0.4)
+            self.conf = float(os.environ['OBJECT_CONF'])
+            self.get_logger().info(f'confidence threshold {self.conf} (OBJECT_CONF)')
         # A fine-tuned model has its own classes: announce them (latched) so the validator and
         # the LLM only use labels this detector can actually produce.
         self.classes = String(data=json.dumps(

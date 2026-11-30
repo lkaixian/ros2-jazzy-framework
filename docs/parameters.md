@@ -285,6 +285,7 @@ arm_extension_node:         # guarded arm (src/arm_control): moves nothing while
     rate: 0.03              # rad/s of the furthest joint: the speed the park was validated at
     point_rate: 0.12        # LOCAL TEST: pointing only, nothing held; steps 0.08 -> 0.12 -> 0.16 -> 0.2 (max 0.25), back off if "joint tracking error" shows. Do not commit
     look_pose: [-0.052, -2.12, 1.299, 0.449]   # LOCAL: taught 'lookup' (~/arm_points.yaml 2026-11-29 20:49). ArmLook: arm tilted up so the arm camera sees a standing guest's face; unset = ArmLook refuses. Do not commit
+    look_down_pose: [-0.014, -1.463, 1.529, 0.336]   # LOCAL: taught 'lookdown' (~/arm_points.yaml 2026-11-30 21:41): the arm camera sees the floor in front (ArmLook pose=down)
     objects_topic: /objects                                              # LOCAL TEST: RealSense (was /arm_eye/objects)
     depth_topic: /camera/camera/aligned_depth_to_color/image_raw         # LOCAL TEST (was /arm_cam/stereo/image_raw)
     # Where the pick finds the object. arm_eye = the OAK on the gripper (blind inside ~0.36 m). base_camera = the RealSense bolted next to the

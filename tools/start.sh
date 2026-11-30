@@ -56,6 +56,8 @@ if [ "$mode" = task ] && [ -n "$MOVE" ] && [ -z "$LIST" ] && [ -z "$DEPTHLIDAR" 
   python3 "$here/lidar_check.py" >/tmp/robot_start_lidar_check.txt 2>&1 || { cat /tmp/robot_start_lidar_check.txt >&2; echo "the lidar check failed (LIDAR_CHECK=0 starts anyway)." >&2; exit 1; }
 fi
 
+case $task in edu_luggage|help_me_carry) export OBJECT_CONF=${OBJECT_CONF:-0.25} ;; esac     # the detector calls a black paper bag 'laptop' 0.32 / 'suitcase' 0.12: the default 0.4 never reports it (the bag labels are in luggage_round)
+
 estop_port() {
   if [ -n "${ESTOP_PORT:-}" ]; then echo "$ESTOP_PORT"
   elif [ -e /dev/estop ]; then echo /dev/estop
