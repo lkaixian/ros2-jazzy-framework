@@ -8,6 +8,12 @@
 # orchestrator all honour it. Macros may still call any macro inside their own steps. Remove a name to hide it.
 whitelist:
   - say
+  - find_customer
+  - goto_pose
+  - pick_bag
+  - pick_bag_from_host
+  - reach_customer
+  - scan_for_wave
   - search_region
   - go_to_place
   - go_and_say
@@ -730,16 +736,18 @@ macros:
   pick_bag_from_host:
     description: "Carry My Luggage, the bag is out of the arm's reach (on the floor): ask the host to lift it by the handle and hold it out in front of the gripper, then grasp it closed loop on the arm camera; FAILS (so the plan tries the handle-in-gripper handover) when the arm still cannot get it"
     steps:
-      - {node: Speak, ports: {text: "I cannot reach that bag from here. Could you lift it by the handle and hold it out in front of my gripper, about forty centimetres away at chest height? Say ready when you are holding it still."}}
-      - {node: WaitForPhrase, ports: {words: "ready,done,i am ready", timeout_ms: "30000"}}
-      - group: Fallback
+      - group: Sequence          # one unit: a macro with several steps inside a Fallback would be flattened into it, and its first step succeeding would end the Fallback
         steps:
-          - {macro: pick_bag}
-          - group: Sequence
+          - {node: Speak, ports: {text: "I cannot reach that bag from here. Could you lift it by the handle and hold it out in front of my gripper, about forty centimetres away at chest height? Say ready when you are holding it still."}}
+          - {node: WaitForPhrase, ports: {words: "ready,done,i am ready", timeout_ms: "30000"}}
+          - group: Fallback
             steps:
-              - {node: Speak, ports: {text: "I could not get hold of it that way."}}
-              - {node: AlwaysFailure}
-      - {node: Speak, ports: {text: "I have it, thank you. You can let go."}}
+              - {macro: pick_bag}
+              - group: Sequence
+                steps:
+                  - {node: Speak, ports: {text: "I could not get hold of it that way."}}
+                  - {node: AlwaysFailure}
+          - {node: Speak, ports: {text: "I have it, thank you. You can let go."}}
 
   luggage_round:
     description: "Carry My Luggage, started by the spoken start signal (do not use for anything else): ask which bag, perceive the one the referee points at and say which, take the bag the operator hands over (skipped when the arm cannot), wait for the command follow me, follow the operator (obstacle avoiding, a lost operator is searched for) until THEY say stop / we are here or hold a hand up while standing still, give the bag back when they thank the robot, then try to drive back to the start place"
@@ -1216,7 +1224,7 @@ macros:
       - {node: Speak, ports: {text: "Please put the order on my tray and say ready."}}
       - {node: WaitForPhrase, ports: {words: "ready,done,here you go", timeout_ms: "180000"}}
       - {node: Speak, ports: {text: "Thank you. I am taking it to the customer."}}
-      - {macro: goto_pose, args: {x: "{${slot}_px}", y: "{${slot}_py}", yaw: "{${slot}_pyaw}"}}
+      - {node: NavigateToPose, ports: {x: "{${slot}_px}", y: "{${slot}_py}", yaw: "{${slot}_pyaw}"}}
       - {node: Speak, ports: {text: "Here is your order: {person}. Please take it from my tray and say thank you.", person: "{${slot}_order}"}}
       - group: Fallback          # the customer taking it is the end; no answer is not a failure
         steps:
@@ -1244,9 +1252,9 @@ macros:
           - {node: IsEmpty, ports: {value: "{${slot}_item${n}}"}}
           - group: Sequence
             steps:
-              - {macro: goto_pose, args: {x: "{bar_px}", y: "{bar_py}", yaw: "{bar_pyaw}"}}
+              - {node: NavigateToPose, ports: {x: "{bar_px}", y: "{bar_py}", yaw: "{bar_pyaw}"}}
               - {macro: pick_object, args: {label: "{${slot}_item${n}}"}}
-              - {macro: goto_pose, args: {x: "{${slot}_px}", y: "{${slot}_py}", yaw: "{${slot}_pyaw}"}}
+              - {node: NavigateToPose, ports: {x: "{${slot}_px}", y: "{${slot}_py}", yaw: "{${slot}_pyaw}"}}
               - {macro: put_down, args: {place: table}}
 
   serve_order:
@@ -1307,7 +1315,9 @@ macros:
     steps:
       - group: Fallback
         steps:
-          - {macro: approach_person}
+          - group: Sequence          # approach_person has two steps: not a bare macro call inside a Fallback (it would be flattened into it)
+            steps:
+              - {macro: approach_person}
           - group: Sequence
             steps:
               - {node: ClearCostmaps}
@@ -1335,11 +1345,11 @@ macros:
               - {node: Speak, ports: {text: "I cannot get all the way there, I will carry on from here."}}
               - {node: AlwaysSuccess}
 
-  customer_round:
-    description: "Restaurant, one customer: find who waves (exploring if needed), walk up, remember how they look and where they are, take and confirm the order, tell the bar, serve it. Never fails: a customer that cannot be finished is given up on so the next one still gets served"
-    params: {slot: {default: customer1}}
-    example_args: {slot: customer1}
+  restaurant_round:
+    description: "Restaurant for two customers, one after the other: a customer waves, walk up, remember where they are, take and confirm the order, go back to the Kitchen-bar (remembered at the start) and tell it, pick each item (up to three) from the Kitchen-bar with the arm and put it on the customer's table (serve_order_tray = the no-arm tray fallback)"
     steps:
+      - {node: RememberPose, ports: {out_x: "{bar_px}", out_y: "{bar_py}", out_yaw: "{bar_pyaw}"}}      # the Kitchen-bar = where the robot starts: in a map built live its own origin, so places.yaml cannot know it
+      # one block per customer (not a macro: macros nest only 4 deep). A customer that cannot be finished is given up on, so the next one is still served
       - group: Fallback
         steps:
           - group: Sequence
@@ -1347,27 +1357,41 @@ macros:
               - {macro: find_customer}
               - {macro: reach_customer}
               - {macro: see_customer}
-              - {macro: note_look, args: {slot: "${slot}"}}
-              - {node: RememberPose, ports: {out_x: "{${slot}_px}", out_y: "{${slot}_py}", out_yaw: "{${slot}_pyaw}"}}
-              - {macro: take_order, args: {slot: "${slot}"}}
+              - {macro: note_look, args: {slot: "customer1"}}
+              - {node: RememberPose, ports: {out_x: "{customer1_px}", out_y: "{customer1_py}", out_yaw: "{customer1_pyaw}"}}
+              - {macro: take_order, args: {slot: "customer1"}}
               - {macro: goto_pose, args: {x: "{bar_px}", y: "{bar_py}", yaw: "{bar_pyaw}"}}
-              - {macro: tell_order, args: {slot: "${slot}"}}
+              - {macro: tell_order, args: {slot: "customer1"}}
               - group: Fallback
                 steps:
-                  - {node: ExtractOrder, ports: {text: "{${slot}_order}", out_item1: "{${slot}_item1}", out_item2: "{${slot}_item2}", out_item3: "{${slot}_item3}"}}
+                  - {node: ExtractOrder, ports: {text: "{customer1_order}", out_item1: "{customer1_item1}", out_item2: "{customer1_item2}", out_item3: "{customer1_item3}"}}
                   - {node: AlwaysSuccess}
-              - {macro: serve_order, args: {slot: "${slot}"}}
+              - {macro: serve_order, args: {slot: "customer1"}}
           - group: Sequence
             steps:
               - {node: Speak, ports: {text: "I could not finish that order, I am sorry."}}
               - {node: AlwaysSuccess}
-
-  restaurant_round:
-    description: "Restaurant for two customers, one after the other: a customer waves, walk up, remember where they are, take and confirm the order, go back to the Kitchen-bar (remembered at the start) and tell it, pick each item (up to three) from the Kitchen-bar with the arm and put it on the customer's table (serve_order_tray = the no-arm tray fallback)"
-    steps:
-      - {node: RememberPose, ports: {out_x: "{bar_px}", out_y: "{bar_py}", out_yaw: "{bar_pyaw}"}}      # the Kitchen-bar = where the robot starts: in a map built live its own origin, so places.yaml cannot know it
-      - {macro: customer_round, args: {slot: customer1}}
-      - {macro: customer_round, args: {slot: customer2}}
+      - group: Fallback
+        steps:
+          - group: Sequence
+            steps:
+              - {macro: find_customer}
+              - {macro: reach_customer}
+              - {macro: see_customer}
+              - {macro: note_look, args: {slot: "customer2"}}
+              - {node: RememberPose, ports: {out_x: "{customer2_px}", out_y: "{customer2_py}", out_yaw: "{customer2_pyaw}"}}
+              - {macro: take_order, args: {slot: "customer2"}}
+              - {macro: goto_pose, args: {x: "{bar_px}", y: "{bar_py}", yaw: "{bar_pyaw}"}}
+              - {macro: tell_order, args: {slot: "customer2"}}
+              - group: Fallback
+                steps:
+                  - {node: ExtractOrder, ports: {text: "{customer2_order}", out_item1: "{customer2_item1}", out_item2: "{customer2_item2}", out_item3: "{customer2_item3}"}}
+                  - {node: AlwaysSuccess}
+              - {macro: serve_order, args: {slot: "customer2"}}
+          - group: Sequence
+            steps:
+              - {node: Speak, ports: {text: "I could not finish that order, I am sorry."}}
+              - {node: AlwaysSuccess}
 
   # ---- arm tasks (the arm extension does nothing live until `live: true`; objects come from the arm eye, tools/arm/arm_eye.sh) ----
   dispose_rubbish:

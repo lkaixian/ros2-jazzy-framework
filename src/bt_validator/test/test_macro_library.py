@@ -87,3 +87,24 @@ def test_macro_port_values_are_strings():
             continue
         for port, value in _port_values(m['steps']):
             assert isinstance(value, str), f'{name}: port {port!r} is {value!r} ({type(value).__name__}): quote it'
+
+
+def test_no_new_macro_is_a_bare_multi_step_call_inside_a_fallback_or_parallel():
+    """Macros are flattened into the step list: a macro with several steps called directly inside a Fallback/Parallel puts those steps in it one by one (its first step
+    succeeding ends the Fallback: the luggage 'host lifts the bag' wait was skipped that way). Wrap the call in `group: Sequence`. The three below are older and unchanged."""
+    import yaml
+    lib = yaml.safe_load(open(os.path.join(os.path.dirname(__file__), '..', '..', 'framework_bringup', 'param', 'macros.yaml')))['macros']
+
+    def n(name):
+        return sum(n(s['macro']) if 'macro' in s else 1 for s in lib[name]['steps'])
+    bad = set()
+
+    def walk(steps, parent, where):
+        for s in steps:
+            if 'macro' in s and parent != 'Sequence' and n(s['macro']) > 1:
+                bad.add((where, s['macro']))
+            if 'group' in s:
+                walk(s['steps'], s['group'], where)
+    for k, v in lib.items():
+        walk(v['steps'], 'Sequence', k)
+    assert bad <= {('greet_or_register', 'register_person'), ('mates_round', 'mates_visit'), ('introduce_to', 'look_at_person')}, sorted(bad)
