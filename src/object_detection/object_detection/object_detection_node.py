@@ -15,6 +15,11 @@ class ObjectDetectionNode(Yolo11Node):
         if os.environ.get('OBJECT_CONF'):      # per task: tools/start.sh sets it for the luggage tasks (a paper bag scores 0.3 as 'laptop', below the default 0.4)
             self.conf = float(os.environ['OBJECT_CONF'])
             self.get_logger().info(f'confidence threshold {self.conf} (OBJECT_CONF)')
+        world = os.environ.get('OBJECT_WORLD_MODEL')
+        if world:   # opt-in YOLO-World, vocabulary baked in by tools/bake_world.py (no CLIP here)
+            from ultralytics import YOLOWorld
+            self.model = YOLOWorld(world)
+            self.get_logger().info(f'YOLO-World model {world} (OBJECT_WORLD_MODEL)')
         # A fine-tuned model has its own classes: announce them (latched) so the validator and
         # the LLM only use labels this detector can actually produce.
         self.classes = String(data=json.dumps(

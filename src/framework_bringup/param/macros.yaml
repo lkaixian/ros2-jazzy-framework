@@ -731,6 +731,7 @@ macros:
     steps:
       - group: Fallback
         steps:
+          - {node: PickObject, ports: {label: black paper bag}}   # only the YOLO-World model (OBJECT_WORLD_MODEL) has this label; an unseen label fails at once
           - {node: PickObject, ports: {label: handbag}}
           - {node: PickObject, ports: {label: backpack}}
           - {node: PickObject, ports: {label: suitcase}}
@@ -764,7 +765,7 @@ macros:
           - group: Fallback
             retry: 10
             steps:
-              - {node: PointedObject, ports: {labels: "backpack,handbag,suitcase,laptop", out_place: "{bag_place}"}}
+              - {node: PointedObject, ports: {labels: "black paper bag,backpack,handbag,suitcase,laptop", out_place: "{bag_place}"}}
               - group: Sequence
                 steps:
                   - {node: Sleep, ports: {msec: "1500"}}
