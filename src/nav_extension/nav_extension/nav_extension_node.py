@@ -1,3 +1,4 @@
+import math
 import os
 import threading
 import time
@@ -7,10 +8,11 @@ from bt_common.executor_node import (call_service, ExtensionExecutor, port_bool,
                                      port_str, run_executor)
 from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped
 from nav2_msgs.action import NavigateToPose
+from nav_msgs.msg import OccupancyGrid
 from nav2_msgs.srv import ClearEntireCostmap, SaveMap
 from rclpy.action import ActionClient
 from rclpy.duration import Duration
-from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from rclpy.time import Time
 from sensor_msgs.msg import LaserScan
 from std_msgs.msg import Empty
@@ -52,6 +54,9 @@ class NavExtension(ExtensionExecutor):
         self.saver = self.create_client(SaveMap, p('saver_service'))
         self.scan, self.scan_t = None, 0.0           # ApproachDirection measures how far the chair is on the lidar
         self.create_subscription(LaserScan, p('scan_topic'), lambda m: (setattr(self, 'scan', m), setattr(self, 'scan_t', time.monotonic())), qos_profile_sensor_data)
+        self.grid, self.frontier_done = None, []        # GoToFrontier: the map being built and the frontier goals already tried
+        self.create_subscription(OccupancyGrid, 'map', lambda m: setattr(self, 'grid', m), QoSProfile(
+            depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.places, self.regions = {}, {}
         path = p('places_file') or default_places_file()
         try:
@@ -72,7 +77,8 @@ class NavExtension(ExtensionExecutor):
                          'SaveMap': self._save_map,
                          'IsNearPose': self._is_near,
                          'RememberPose': self._remember_pose,
-                         'ApproachDirection': self._approach}
+                         'ApproachDirection': self._approach,
+                         'GoToFrontier': self._frontier}
 
     # ------------------------------------------------------------------ helpers
     def robot_pose(self, frame=None):
@@ -168,6 +174,26 @@ class NavExtension(ExtensionExecutor):
             return False, f'no point inside region {place!r} could be reached: {msg}'
         x, y, yaw = self.places[place]
         return self._go(x, y, yaw, frame, timeout, ctl)
+
+    def _frontier(self, ports, ctl):
+        """Drive to the nearest edge of the explored map (free space next to unknown) that is at least min_dist away and not tried before; FAILS when nothing is left to
+        explore. For searching an unfamiliar room: GoToFrontier, look around, repeat. Needs a map that grows (slam_toolbox) and Nav2."""
+        g, pose = self.grid, self.robot_pose()
+        if g is None or pose is None:
+            return False, 'no map or no robot pose yet'
+        if port_bool(ports, 'reset', False):
+            self.frontier_done = []
+        goals = nl.frontier_goals(g.data, g.info.width, g.info.height, g.info.resolution, g.info.origin.position.x, g.info.origin.position.y,
+                                  pose[:2], self.frontier_done, min_dist=port_float(ports, 'min_dist', 1.0, lo=0.3, hi=5.0))
+        if not goals:
+            return False, 'no unexplored edge left'
+        frame, timeout, msg = self.get_parameter('global_frame').value, self._timeout(ports), ''
+        for x, y in goals[:3]:
+            self.frontier_done.append((x, y))
+            ok, msg = self._go(x, y, math.atan2(y - pose[1], x - pose[0]), frame, timeout, ctl)
+            if ok or ctl.cancelled or msg in ('cancelled', 'timeout'):
+                return ok, msg
+        return False, f'could not reach the nearest unexplored edges: {msg}'
 
     def _approach(self, ports, ctl):
         """Drive up to whatever the lidar sees in this direction (radians left of the robot's heading, e.g. FindFreeSeat out_radians) and stop `stop_m` short of it,

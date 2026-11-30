@@ -113,3 +113,19 @@ def test_a_rear_facing_lidar_is_turned_by_its_yaw_offset():
     rng[180] = 2.0                                   # lidar bearing 0 deg (index 180 from -pi) = straight BEHIND on this robot
     assert nl.sector_range(-math.pi, inc, rng, math.pi, 0.17, yaw_offset=math.pi) == 2.0     # base bearing 180 deg
     assert nl.sector_range(-math.pi, inc, rng, 0.0, 0.17, yaw_offset=math.pi) is None        # nothing ahead
+
+
+def test_frontier_goals_find_the_open_edge_nearest_first_and_skip_tried_ones():
+    w = h = 40                                  # 0.1 m cells: a 4 m room, walls round it, the east side (x >= 30) still unknown, a 1 cell gap would be too small
+    g = [-1] * (w * h)
+    for y in range(5, 35):
+        for x in range(5, 30):
+            g[y * w + x] = 0
+    for x in range(4, 30):
+        g[4 * w + x] = g[35 * w + x] = 100
+    for y in range(4, 36):
+        g[y * w + 4] = 100
+    goals = nl.frontier_goals(g, w, h, 0.1, 0.0, 0.0, (1.0, 2.0))
+    assert goals and all(2.5 <= x <= 3.1 for x, _ in goals)               # on the open east edge
+    assert nl.frontier_goals(g, w, h, 0.1, 0.0, 0.0, (1.0, 2.0), visited=goals) == []
+    assert nl.frontier_goals([0] * (w * h), w, h, 0.1, 0.0, 0.0, (1.0, 2.0)) == []      # fully known: nothing to explore
