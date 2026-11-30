@@ -482,7 +482,7 @@ macros:
     example_args: {slot: guest1}
     steps:
       - group: Fallback
-        retry: 2
+        retry: -1          # -1 = ask until the guest answers (it ended the whole task after 3 misheard answers)
         steps:
           - group: Sequence
             steps:
@@ -503,7 +503,7 @@ macros:
               - {node: AlwaysFailure}
       - {node: Speak, ports: {text: "Nice to meet you, {person}. Welcome!", person: "{${slot}_name}"}}
       - group: Fallback
-        retry: 2
+        retry: -1          # -1 = ask until the guest answers
         steps:
           - group: Sequence
             steps:
