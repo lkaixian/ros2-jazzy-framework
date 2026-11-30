@@ -356,15 +356,19 @@ class PoseExtension(ExtensionExecutor):
         return True, f'pointing at the {place}', {'out_label': label, 'out_colour': colour, 'out_place': place, 'out_bbox': f'{x1:.0f},{y1:.0f},{x2:.0f},{y2:.0f}', 'out_bearing': f'{bearing:.2f}'}
 
     def _warm_vlm(self):
-        """One throw-away image question to the vision server, retried until it is up (up to 5 minutes)."""
+        """Throw-away image questions to the vision server, retried until it is up (up to 5 minutes). The picture is the size and kind of a real arm-camera frame (1280x720, textured): a tiny
+        blank one left the first real look stalling for 20 s or more (the server sets up its image buffers per picture size), while the second guest's look took 1.5 s."""
         import numpy as np
-        blank, end = np.full((224, 224, 3), 127, np.uint8), time.monotonic() + 300.0
-        while time.monotonic() < end:
+        rng = np.random.default_rng(0)
+        end = time.monotonic() + 300.0
+        done = 0
+        while time.monotonic() < end and done < 2:
+            frame = cv2.GaussianBlur(rng.integers(0, 255, (720, 1280, 3), dtype=np.uint8), (0, 0), 6)
             try:
                 t0 = time.monotonic()
-                vlm.ask(self.get_parameter('vlm_url').value, blank, 120.0)
-                self.get_logger().info(f'vision model warmed up ({time.monotonic() - t0:.1f} s)')
-                return
+                vlm.ask(self.get_parameter('vlm_url').value, frame, 120.0)
+                done += 1
+                self.get_logger().info(f'vision model warmed up {done}/2 ({time.monotonic() - t0:.1f} s)')
             except RuntimeError:
                 time.sleep(5.0)
 
