@@ -8,6 +8,7 @@
 # orchestrator all honour it. Macros may still call any macro inside their own steps. Remove a name to hide it.
 whitelist:
   - say
+  - search_region
   - go_to_place
   - go_and_say
   - patrol
@@ -231,6 +232,72 @@ macros:
             steps:
               - {node: RotateBy, ports: {radians: "1.57"}}
               - {node: DetectObject, ports: {label: "${label}"}}
+          - group: Sequence
+            steps:
+              - {node: Speak, ports: {text: "I cannot find the ${label}"}}
+              - {node: AlwaysFailure}
+
+  search_region:
+    description: "Search a saved region (corners from place_here.py --corner) for an object or person: stop at up to 3 spread-out points inside it, turn a circle at each looking for the detector label, stop at the first sighting; says so and FAILS if not seen anywhere"
+    params: {place: {required: true}, label: {required: true}}
+    example_args: {place: living_room, label: person}
+    steps:
+      - group: Fallback
+        steps:
+          - group: Sequence
+            steps:
+              - {node: NavigateToPlace, ports: {place: "${place}", spot: "1"}}
+              - group: Fallback
+                steps:
+                  - {node: DetectObject, ports: {label: "${label}"}}
+                  - group: Sequence
+                    steps:
+                      - {node: RotateBy, ports: {radians: "1.57"}}
+                      - {node: DetectObject, ports: {label: "${label}"}}
+                  - group: Sequence
+                    steps:
+                      - {node: RotateBy, ports: {radians: "1.57"}}
+                      - {node: DetectObject, ports: {label: "${label}"}}
+                  - group: Sequence
+                    steps:
+                      - {node: RotateBy, ports: {radians: "1.57"}}
+                      - {node: DetectObject, ports: {label: "${label}"}}
+          - group: Sequence
+            steps:
+              - {node: NavigateToPlace, ports: {place: "${place}", spot: "2"}}
+              - group: Fallback
+                steps:
+                  - {node: DetectObject, ports: {label: "${label}"}}
+                  - group: Sequence
+                    steps:
+                      - {node: RotateBy, ports: {radians: "1.57"}}
+                      - {node: DetectObject, ports: {label: "${label}"}}
+                  - group: Sequence
+                    steps:
+                      - {node: RotateBy, ports: {radians: "1.57"}}
+                      - {node: DetectObject, ports: {label: "${label}"}}
+                  - group: Sequence
+                    steps:
+                      - {node: RotateBy, ports: {radians: "1.57"}}
+                      - {node: DetectObject, ports: {label: "${label}"}}
+          - group: Sequence
+            steps:
+              - {node: NavigateToPlace, ports: {place: "${place}", spot: "3"}}
+              - group: Fallback
+                steps:
+                  - {node: DetectObject, ports: {label: "${label}"}}
+                  - group: Sequence
+                    steps:
+                      - {node: RotateBy, ports: {radians: "1.57"}}
+                      - {node: DetectObject, ports: {label: "${label}"}}
+                  - group: Sequence
+                    steps:
+                      - {node: RotateBy, ports: {radians: "1.57"}}
+                      - {node: DetectObject, ports: {label: "${label}"}}
+                  - group: Sequence
+                    steps:
+                      - {node: RotateBy, ports: {radians: "1.57"}}
+                      - {node: DetectObject, ports: {label: "${label}"}}
           - group: Sequence
             steps:
               - {node: Speak, ports: {text: "I cannot find the ${label}"}}

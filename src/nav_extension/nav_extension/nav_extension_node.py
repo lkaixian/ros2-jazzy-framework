@@ -155,8 +155,13 @@ class NavExtension(ExtensionExecutor):
             return False, f'unknown place {place!r}; known: {nl.places_listing(self.places)}'
         frame, timeout = self.get_parameter('global_frame').value, self._timeout(ports)
         if place in self.regions:      # anywhere inside: the deepest point first, the next one when Nav2 cannot reach it
-            msg = ''
-            for x, y in nl.region_candidates(self.regions[place]):
+            msg, spot = '', int(port_float(ports, 'spot', 0, lo=0, hi=9))      # spot N = only the N-th point (a search visits 1, 2, 3); 0 = the first that can be reached
+            cands = nl.region_candidates(self.regions[place])
+            if spot:
+                if spot > len(cands):
+                    return False, f'region {place!r} has only {len(cands)} spots'
+                cands = [cands[spot - 1]]
+            for x, y in cands:
                 ok, msg = self._go(x, y, self.places[place][2], frame, timeout, ctl)
                 if ok or ctl.cancelled or msg in ('cancelled', 'timeout'):
                     return ok, msg

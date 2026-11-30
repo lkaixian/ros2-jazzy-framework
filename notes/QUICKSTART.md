@@ -19,7 +19,7 @@ A room as a region (3+ corners, go round in order): stand at each corner and run
 (Or put the numbers in `src/framework_bringup/param/places.yaml`; no rebuild.) Stop with `tools/stop_all.sh` when done.
 
 ### Search a region for a person/object (BT)
-`go_find_person place=living_room` / `go_find_object place=living_room label=chair`: drive into the region, turn up to 3 quarter turns looking, say so and FAIL if nothing is seen. Only ONE stop point per region (it tries the next inside point only if the first is unreachable); there is no sweep over the whole polygon. For a big room save two or three spots (`place_here.py living_room_a`, `living_room_b`) and chain the macro with a Fallback. Try it by hand with the stack running: `python3 tools/edu/run_macro.py go_find_person place=living_room`.
+`search_region place=living_room label=person` (label = any detector label, e.g. chair): visits up to 3 spread-out points inside the saved region, turns a full circle at each, stops at the first sighting, says so and FAILS if it sees nothing anywhere. Try it with the stack running: `python3 tools/edu/run_macro.py search_region place=living_room label=person`. `go_find_person place=X` is the quick version: one stop point, up to 3 quarter turns.
 
 ## 3. Enrol the host's face (Receptionist, after the host name is announced)
 Start the task WITHOUT `--move` (the robot stays still), then in a second terminal:
