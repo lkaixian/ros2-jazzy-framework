@@ -951,6 +951,7 @@ macros:
               - {node: Sleep, ports: {msec: "500"}}
           - {node: AlwaysSuccess}
       - {macro: meet_guest, args: {slot: "${slot}"}}
+      - {macro: note_look, args: {slot: "${slot}"}}      # first the plain description; the vision-language one below replaces it when it works
       - group: Fallback          # he / she / they and the age for the introduction and the description (from a vision-language model, else the face model; says they when unsure)
         steps:
           - group: Sequence      # first the arm camera tilted up at the guest (head height; needs a taught look_pose, else ArmLook refuses and nothing moves); the arm is parked whether or not the description worked
@@ -960,16 +961,15 @@ macros:
                 steps:
                   - group: Sequence
                     steps:
-                      - {node: DescribeWithVLM, ports: {source: arm, out_gender: "{${slot}_gender}", out_pronoun: "{${slot}_pron}", out_age: "{${slot}_age}"}}
+                      - {node: DescribeWithVLM, ports: {source: arm, out_text: "{${slot}_look}", out_gender: "{${slot}_gender}", out_pronoun: "{${slot}_pron}", out_age: "{${slot}_age}"}}
                       - {node: ArmPark, ports: {rate: "0.08"}}
                   - group: Sequence
                     steps:
                       - {node: ArmPark, ports: {rate: "0.08"}}
                       - {node: AlwaysFailure}
-          - {node: DescribeWithVLM, ports: {out_gender: "{${slot}_gender}", out_pronoun: "{${slot}_pron}", out_age: "{${slot}_age}"}}
+          - {node: DescribeWithVLM, ports: {out_text: "{${slot}_look}", out_gender: "{${slot}_gender}", out_pronoun: "{${slot}_pron}", out_age: "{${slot}_age}"}}
           - {node: EstimateGender, ports: {out_value: "{${slot}_gender}", out_pronoun: "{${slot}_pron}", out_age: "{${slot}_age}"}}
           - {node: AlwaysSuccess}
-      - {macro: note_look, args: {slot: "${slot}"}}
 
 
   introduce_new_guest:
@@ -1086,7 +1086,19 @@ macros:
             success_count: 1
             steps:
               - {node: FollowTarget, ports: {approach: "true", distance: "${distance}", until_cancelled: "true", lock: "true", trail: "true", timeout_ms: "900000"}}
-              - {node: WaitForStop, ports: {words: "${words}", timeout_ms: "900000"}}
+              - group: Fallback          # a stop word while the operator is still walking: ask; yes stops, no (or silence) keeps following
+                retry: 50
+                steps:
+                  - group: Sequence
+                    steps:
+                      - {node: WaitForStop, ports: {words: "${words}", timeout_ms: "900000", confirm: "true", out_moving: "{walking}"}}
+                      - group: Fallback
+                        steps:
+                          - {node: IsEmpty, ports: {value: "{walking}"}}
+                          - group: Sequence
+                            steps:
+                              - {node: Speak, ports: {text: "Are you sure? It seems you are still walking. Say yes to stop, or no to keep going."}}
+                              - {node: WaitForPhrase, ports: {words: "yes,yeah,yep,sure,stop", timeout_ms: "8000"}}
       - {macro: say, args: {text: "Okay, I'm stopping here."}}
 
 

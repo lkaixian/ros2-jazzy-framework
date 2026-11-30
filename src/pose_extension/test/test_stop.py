@@ -80,3 +80,13 @@ def test_the_five_finger_sign_needs_five_fingers_in_a_row_not_just_a_raised_hand
     for t in (4.3, 4.6, 5.0, 5.4, 5.8):
         g.see(1, (0.0, 0.0), kps(True), t)
     assert g.check(1, 5.8) == 'sign'                                    # the old rule: a raised hand is enough
+
+
+def test_a_stop_word_while_the_operator_walks_is_reported_for_confirmation_not_obeyed():
+    g = StopGate()
+    for i in range(6):
+        g.see(1, (i * 0.3, 0.0), [], i * 0.3)      # walking: 0.3 m per 0.3 s
+    g.heard('stop', 1.8)
+    assert g.check(1, 1.8, ask=True) == 'moving' and g.check(1, 1.9, ask=True) == ''
+    g.heard('stop', 2.0)
+    assert g.check(1, 2.0) == '' and g.ignored == 1                  # without ask it stays ignored

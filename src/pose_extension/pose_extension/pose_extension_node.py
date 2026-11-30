@@ -7,7 +7,7 @@ import cv2
 from collections import defaultdict, deque
 
 from ament_index_python.packages import get_package_share_directory, PackageNotFoundError
-from bt_common.executor_node import ExtensionExecutor, port_float, port_str, run_executor
+from bt_common.executor_node import ExtensionExecutor, port_bool, port_float, port_str, run_executor
 from audio_msgr.msg import Transcript
 from face_recognition_msgr.msg import FaceArray
 from nav_msgs.msg import Odometry
@@ -225,12 +225,17 @@ class PoseExtension(ExtensionExecutor):
         self.gate.sign = 'raised' if sign == 'five' and not self.hands.available else sign      # no hand models: a raised hand is enough
         self.gate.still_sec = port_float(ports, 'still_sec', 1.5, lo=0.5, hi=10.0)
         self.gate.voice_t = None
+        confirm = port_bool(ports, 'confirm', False)      # a stop word while the operator walks is reported (out_moving=yes) instead of ignored
         end = time.monotonic() + port_float(ports, 'timeout_ms', 900000.0, lo=1000.0, hi=3600000.0) / 1000.0
         while True:
             if ctl.cancelled:
                 return False, 'cancelled'
-            why = self.gate.check(self.operator_id, time.monotonic())
+            why = self.gate.check(self.operator_id, time.monotonic(), ask=confirm)
+            if why == 'moving':
+                return True, 'the stop word came while the operator walks: ask them', {'out_moving': 'yes'}
             if why:
+                if confirm:
+                    return True, f'stop ({"heard" if why == "voice" else "hand held up"}) while the operator stood still', {'out_moving': ''}
                 return True, f'stop ({"heard" if why == "voice" else "hand held up"}) while the operator stood still'
             if time.monotonic() > end:
                 return False, 'timeout'

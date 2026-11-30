@@ -165,3 +165,10 @@ def test_anyone_sitting_needs_a_confident_person_with_knees_level_with_the_hips(
     assert not anyone_sitting([person(300.0)])         # a whole torso below: standing
     assert not anyone_sitting([person(215.0, conf=0.3)])
     assert not anyone_sitting([])
+
+
+def test_the_vlm_sentence_names_hair_length_style_and_accessories():
+    from pose_extension.vlm import combine, parse, sentence
+    a = parse('{"gender":"woman","top_colour":"red","top_type":"shirt","hair_colour":"brown","hair_length":"long","hair_style":"curly","glasses":"yes","accessories":["earrings","hat"],"age_estimate":30}')
+    assert sentence(combine([a])) == 'a woman of about 30 wearing a red shirt, with long curly brown hair, glasses, earrings and hat'
+    assert parse('{"accessories": []}').get('accessories') == '' and parse('{"accessories": "none"}').get('accessories') == ''
