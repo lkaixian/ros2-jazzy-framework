@@ -1,13 +1,14 @@
 import json
 import math
 import os
+import threading
 import time
 
 import cv2
 from collections import defaultdict, deque
 
 from ament_index_python.packages import get_package_share_directory, PackageNotFoundError
-from bt_common.executor_node import ExtensionExecutor, port_float, port_str, run_executor
+from bt_common.executor_node import ExtensionExecutor, port_bool, port_float, port_str, run_executor
 from audio_msgr.msg import Transcript
 from face_recognition_msgr.msg import FaceArray
 from nav_msgs.msg import Odometry
@@ -22,7 +23,7 @@ from pose_extension import people, vlm
 from pose_extension.genderage import face_square, GenderAge, vote
 from pose_extension.hands import five_fingers, HandModel
 from pose_extension.stop import hand_raised, StopGate
-from pose_extension.people import BAGS, dominant_colour, free_spots, location_phrase, PeopleBook, pointed_object, unique_description
+from pose_extension.people import BAGS, dominant_colour, free_spots, prefer_near, location_phrase, PeopleBook, pointed_object, unique_description
 from pose_extension.categories import load_table, pick_next
 
 
@@ -70,9 +71,11 @@ class PoseExtension(ExtensionExecutor):
         super().__init__('pose_extension')
         for k, v in dict(persons_topic='persons', objects_topic='objects', window_sec=1.5, max_age_sec=0.7,
                          faces_topic='faces', image_topic='/camera/image_raw', face_parsing_model='',
-                         min_face_px=attributes.MIN_FACE_PX, candidates_topic='/arm_eye/objects', categories_file='', hfov_deg=69.0, genderage_model='', odom_topic='odom', vlm_url='http://127.0.0.1:8080', vlm_timeout_sec=20.0,
-                         arm_image_topic='/arm_cam/rgb/image_raw', arm_image_rotate=180).items():
+                         min_face_px=attributes.MIN_FACE_PX, candidates_topic='/arm_eye/objects', categories_file='', hfov_deg=69.0, genderage_model='', odom_topic='odom', vlm_url='http://127.0.0.1:8080', vlm_timeout_sec=120.0,
+                         arm_image_topic='/arm_cam/rgb/image_raw', arm_image_rotate=180, vlm_warmup=True).items():
             self.declare_parameter(k, v)
+        if self.get_parameter('vlm_warmup').value:      # the first image request to llama-server took 14 s (it prepares the vision encoder on first use): do it now, in the background, so the first real look is fast
+            threading.Thread(target=self._warm_vlm, daemon=True).start()
         self.hist = defaultdict(lambda: deque(maxlen=120))   # track_id -> [(t, kps)]
         self.book = PeopleBook()    # who is in the room and what each looks like (stable ids), for unique descriptions, locations and names
         self.create_subscription(PersonArray, self.get_parameter('persons_topic').value,
@@ -95,6 +98,7 @@ class PoseExtension(ExtensionExecutor):
                                  QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.create_subscription(FaceArray, self.get_parameter('faces_topic').value,
                                  lambda m: self.last.__setitem__('faces', (time.monotonic(), m)), 10)
+        self.create_subscription(FaceArray, 'faces_arm', lambda m: self.last.__setitem__('arm_faces', (time.monotonic(), m)), 10)
         self.create_subscription(Image, self.get_parameter('image_topic').value,
                                  lambda m: self.last.__setitem__('image', (time.monotonic(), m)), qos_profile_sensor_data)
         self.create_subscription(Image, self.get_parameter('arm_image_topic').value,      # the OAK on the gripper: a head-height view once the arm looks up (ArmLook)
@@ -141,9 +145,9 @@ class PoseExtension(ExtensionExecutor):
                 for tid, h in self.hist.items()
                 if (want is None or tid == want) and h and now - h[-1][0] <= max_age]
 
-    def _fresh(self, kind):
+    def _fresh(self, kind, max_age=None):
         t, m = self.last.get(kind, (0.0, None))
-        return m if m is not None and time.monotonic() - t <= self.get_parameter('max_age_sec').value else None
+        return m if m is not None and time.monotonic() - t <= (max_age or self.get_parameter('max_age_sec').value) else None
 
     def _count_people(self, ports, ctl):
         mc = port_float(ports, 'min_conf', 0.5, lo=0.0, hi=1.0)
@@ -186,6 +190,8 @@ class PoseExtension(ExtensionExecutor):
     def _attributes(self, ports, ctl):
         """Glasses / hair colour / hat / earrings of the biggest confident face, from the latest camera frame (see attributes.py)."""
         from yolo11_common.base_node import image_to_bgr
+        if port_str(ports, 'source', '') == 'arm':
+            return self._attributes_arm()
         mc = port_float(ports, 'min_conf', 0.6, lo=0.0, hi=1.0)
         faces, img = self._fresh('faces'), self._fresh('image')
         if faces is None or img is None:
@@ -210,6 +216,33 @@ class PoseExtension(ExtensionExecutor):
             return False, 'nothing certain about this face'
         return True, text, {'out_text': text, 'out_glasses': a['glasses'], 'out_hair': a['hair']}
 
+    def _attributes_arm(self):
+        """DescribeAttributes source=arm: the fast, server-free description (tens of ms): the biggest face the arm camera sees (face_recognition publishes faces_arm), its head cropped
+        from the upright arm picture and run through the face-parsing model (see attributes.py). A face narrower than min_face_px, or any attribute not certain, is left out."""
+        from yolo11_common.base_node import image_to_bgr
+        img, faces = self._fresh('arm_image', 3.0), self._fresh('arm_faces', 3.0)      # the face detector shares the busy GPU and answers late (0.7 s was too strict: 'no recent ... face detections' in the live run); a standing guest does not move in 3 s
+        if img is None or faces is None:
+            return False, 'no recent arm-camera picture or face detections'
+        big = [f for f in faces.faces if f.confidence >= 0.5 and f.x_max - f.x_min >= self.get_parameter('min_face_px').value]
+        if not big:
+            return False, 'no face close enough in the arm camera'
+        f = max(big, key=lambda f: (f.x_max - f.x_min) * (f.y_max - f.y_min))
+        frame = image_to_bgr(img)
+        if int(self.get_parameter('arm_image_rotate').value) == 180:
+            frame = cv2.rotate(frame, cv2.ROTATE_180)
+        sx, sy = frame.shape[1] / max(1, faces.image_width), frame.shape[0] / max(1, faces.image_height)
+        box = (f.x_min * sx, f.y_min * sy, f.x_max * sx, f.y_max * sy)
+        x1, y1, x2, y2 = attributes.head_crop(box, frame.shape[1], frame.shape[0])
+        crop = frame[y1:y2, x1:x2]
+        try:
+            a = attributes.attributes(self.parser.parse(crop), crop, (box[2] - box[0]) * (box[3] - box[1]))
+        except RuntimeError as e:
+            return False, str(e)
+        text = attributes.sentence(a)
+        if not text:
+            return False, 'nothing certain about the face in the arm camera'
+        return True, text, {'out_text': text, 'out_glasses': a['glasses'], 'out_hair': a['hair']}
+
     def _on_odom(self, m):
         q = m.pose.pose.orientation
         self.odom = (m.pose.pose.position.x, m.pose.pose.position.y, math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z)))
@@ -225,12 +258,17 @@ class PoseExtension(ExtensionExecutor):
         self.gate.sign = 'raised' if sign == 'five' and not self.hands.available else sign      # no hand models: a raised hand is enough
         self.gate.still_sec = port_float(ports, 'still_sec', 1.5, lo=0.5, hi=10.0)
         self.gate.voice_t = None
+        confirm = port_bool(ports, 'confirm', False)      # a stop word while the operator walks is reported (out_moving=yes) instead of ignored
         end = time.monotonic() + port_float(ports, 'timeout_ms', 900000.0, lo=1000.0, hi=3600000.0) / 1000.0
         while True:
             if ctl.cancelled:
                 return False, 'cancelled'
-            why = self.gate.check(self.operator_id, time.monotonic())
+            why = self.gate.check(self.operator_id, time.monotonic(), ask=confirm)
+            if why == 'moving':
+                return True, 'the stop word came while the operator walks: ask them', {'out_moving': 'yes'}
             if why:
+                if confirm:
+                    return True, f'stop ({"heard" if why == "voice" else "hand held up"}) while the operator stood still', {'out_moving': ''}
                 return True, f'stop ({"heard" if why == "voice" else "hand held up"}) while the operator stood still'
             if time.monotonic() > end:
                 return False, 'timeout'
@@ -317,12 +355,30 @@ class PoseExtension(ExtensionExecutor):
         place = seat_place(f'{colour} {label}' if colour else label, bearing)        # as the robot sees it: 'red backpack on my left'
         return True, f'pointing at the {place}', {'out_label': label, 'out_colour': colour, 'out_place': place, 'out_bbox': f'{x1:.0f},{y1:.0f},{x2:.0f},{y2:.0f}', 'out_bearing': f'{bearing:.2f}'}
 
+    def _warm_vlm(self):
+        """Throw-away image questions to the vision server, retried until it is up (up to 5 minutes). The picture is the size and kind of a real arm-camera frame (1280x720, textured): a tiny
+        blank one left the first real look stalling for 20 s or more (the server sets up its image buffers per picture size), while the second guest's look took 1.5 s."""
+        import numpy as np
+        rng = np.random.default_rng(0)
+        end = time.monotonic() + 300.0
+        done = 0
+        while time.monotonic() < end and done < 2:
+            frame = cv2.GaussianBlur(rng.integers(0, 255, (720, 1280, 3), dtype=np.uint8), (0, 0), 6)
+            try:
+                t0 = time.monotonic()
+                vlm.ask(self.get_parameter('vlm_url').value, frame, 120.0)
+                done += 1
+                self.get_logger().info(f'vision model warmed up {done}/2 ({time.monotonic() - t0:.1f} s)')
+            except RuntimeError:
+                time.sleep(5.0)
+
     def _describe_vlm(self, ports, ctl):
         """Describe the nearest person (or track_id) with the vision-language model: clothes, hair, glasses, gender, age, in one JSON per look, voted over `looks` looks
         (default 2, 0.3 s apart; the gender must agree). The detectors' clothes colour wins over the model's when both exist. Hair and glasses go into the people book for
         unique descriptions. The server is vlm_url (llama-server with Gemma 4 E4B + mmproj)."""
         from yolo11_common.base_node import image_to_bgr
         looks_n = int(port_float(ports, 'looks', 2, lo=1, hi=4))
+        self._vlm_timeout = port_float(ports, 'timeout_sec', self.get_parameter('vlm_timeout_sec').value, lo=3.0, hi=300.0)
         if port_str(ports, 'source', '') == 'arm':
             return self._describe_arm(looks_n, ctl)
         results = []
@@ -338,7 +394,7 @@ class PoseExtension(ExtensionExecutor):
             if crop.size == 0:
                 return False, 'the person is outside the picture'
             try:
-                results.append(vlm.parse(vlm.ask(self.get_parameter('vlm_url').value, crop, self.get_parameter('vlm_timeout_sec').value)))
+                results.append(vlm.parse(vlm.ask(self.get_parameter('vlm_url').value, crop, self._vlm_timeout)))
             except RuntimeError as e:
                 return False, str(e)
             if k < looks_n - 1:
@@ -394,9 +450,11 @@ class PoseExtension(ExtensionExecutor):
             if int(self.get_parameter('arm_image_rotate').value) == 180:
                 frame = cv2.rotate(frame, cv2.ROTATE_180)
             try:
-                results.append(vlm.parse(vlm.ask(self.get_parameter('vlm_url').value, frame, self.get_parameter('vlm_timeout_sec').value)))
+                t0 = time.monotonic()
+                results.append(vlm.parse(vlm.ask(self.get_parameter('vlm_url').value, frame, self._vlm_timeout)))
+                self.get_logger().info(f'vision look took {time.monotonic() - t0:.1f} s')      # how slow the server really is under load
             except RuntimeError as e:
-                return False, str(e)
+                return False, f'{e} (after {time.monotonic() - t0:.0f} s)'
             if k < looks_n - 1:
                 ctl.sleep(0.3)
         a = vlm.combine(results)
@@ -458,6 +516,9 @@ class PoseExtension(ExtensionExecutor):
 
     def _find_seat(self, ports, ctl):
         mc = port_float(ports, 'min_conf', 0.4, lo=0.0, hi=1.0)
+        end = time.monotonic() + 2.0      # the detector can stall for a moment while the GPU is busy with the vision model: wait a little before saying nothing is seen
+        while self._fresh('objects') is None and time.monotonic() < end and not ctl.cancelled:
+            ctl.sleep(0.1)
         objs, pers = self._fresh('objects'), self._fresh('persons')
         if objs is None:
             return False, 'no recent object detections'
@@ -465,6 +526,12 @@ class PoseExtension(ExtensionExecutor):
         spots = free_spots(seats, [(p.x_min, p.y_min, p.x_max, p.y_max) for p in (pers.persons if pers else [])], min_conf=mc)
         if not spots:
             return False, 'no free seat in view'
+        anchor, host = None, port_str(ports, 'host', '').strip()      # the host's box (seen in the last 3 s) is where the guest should sit next to
+        if host:
+            k = self.book.by_name(host)
+            if k is not None and k.box is not None and time.monotonic() - k.seen <= 3.0:
+                anchor = (k.box[0] + k.box[2]) / 2
+        spots = prefer_near(spots, anchor)
         label, cx, _, shared, _ = spots[0]
         w = max(1, objs.image_width)
         bearing = (cx - w / 2) / (w / 2)     # -1 left edge .. +1 right edge of the image: the free spot itself, not the middle of the couch

@@ -189,3 +189,40 @@ def nav_result(status, error_code=0, error_msg=''):
         return False, 'cancelled'
     detail = error_msg or (f'error code {error_code}' if error_code else 'no reason given')
     return False, f'navigation {name.lower()}: {detail}'
+
+
+def frontier_goals(data, w, h, res, ox, oy, robot, visited=(), min_cells=6, min_dist=1.0, clear_m=0.35, apart=1.0):
+    """Where to drive to see more of a map that is still being built: the free cells that touch unknown space (frontiers), grouped, nearest group first.
+    data = OccupancyGrid values row by row (-1 unknown, 0 free, >=65 wall); robot = (x, y) in the map frame. A group needs `min_cells` cells (a gap in a wall is not a
+    doorway), its goal point is the group's cell closest to its middle, with no wall within `clear_m`; goals closer than `min_dist` to the robot or `apart` to a
+    place in `visited` are skipped. Returns [(x, y), ...] by distance from the robot. shortcut: grid walk in pure Python (fine to about 600 x 600 cells)."""
+    def at(cx, cy):
+        return data[cy * w + cx] if 0 <= cx < w and 0 <= cy < h else 100      # off the map counts as wall, not as unexplored
+    front = {(cx, cy) for cy in range(h) for cx in range(w) if data[cy * w + cx] == 0
+             and any(at(cx + dx, cy + dy) == -1 for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))}
+    r = max(1, int(clear_m / res))
+    out, seen = [], set()
+    for start in sorted(front):
+        if start in seen:
+            continue
+        group, todo = [], [start]
+        seen.add(start)
+        while todo:
+            c = todo.pop()
+            group.append(c)
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    n = (c[0] + dx, c[1] + dy)
+                    if n in front and n not in seen:
+                        seen.add(n)
+                        todo.append(n)
+        if len(group) < min_cells:
+            continue
+        mx, my = sum(c[0] for c in group) / len(group), sum(c[1] for c in group) / len(group)
+        for c in sorted(group, key=lambda c: (c[0] - mx) ** 2 + (c[1] - my) ** 2):
+            if all(at(c[0] + dx, c[1] + dy) < 65 for dx in range(-r, r + 1) for dy in range(-r, r + 1)):
+                p = (ox + (c[0] + 0.5) * res, oy + (c[1] + 0.5) * res)
+                if distance(p, robot) >= min_dist and all(distance(p, v) >= apart for v in visited):
+                    out.append(p)
+                break
+    return sorted(out, key=lambda p: distance(p, robot))

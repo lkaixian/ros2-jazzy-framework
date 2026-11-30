@@ -8,6 +8,14 @@
 # orchestrator all honour it. Macros may still call any macro inside their own steps. Remove a name to hide it.
 whitelist:
   - say
+  - greet_guest
+  - find_customer
+  - goto_pose
+  - pick_bag
+  - pick_bag_from_host
+  - reach_customer
+  - scan_for_wave
+  - search_region
   - go_to_place
   - go_and_say
   - patrol
@@ -236,6 +244,72 @@ macros:
               - {node: Speak, ports: {text: "I cannot find the ${label}"}}
               - {node: AlwaysFailure}
 
+  search_region:
+    description: "Search a saved region (corners from place_here.py --corner) for an object or person: stop at up to 3 spread-out points inside it, turn a circle at each looking for the detector label, stop at the first sighting; says so and FAILS if not seen anywhere"
+    params: {place: {required: true}, label: {required: true}}
+    example_args: {place: living_room, label: person}
+    steps:
+      - group: Fallback
+        steps:
+          - group: Sequence
+            steps:
+              - {node: NavigateToPlace, ports: {place: "${place}", spot: "1"}}
+              - group: Fallback
+                steps:
+                  - {node: DetectObject, ports: {label: "${label}"}}
+                  - group: Sequence
+                    steps:
+                      - {node: RotateBy, ports: {radians: "1.57"}}
+                      - {node: DetectObject, ports: {label: "${label}"}}
+                  - group: Sequence
+                    steps:
+                      - {node: RotateBy, ports: {radians: "1.57"}}
+                      - {node: DetectObject, ports: {label: "${label}"}}
+                  - group: Sequence
+                    steps:
+                      - {node: RotateBy, ports: {radians: "1.57"}}
+                      - {node: DetectObject, ports: {label: "${label}"}}
+          - group: Sequence
+            steps:
+              - {node: NavigateToPlace, ports: {place: "${place}", spot: "2"}}
+              - group: Fallback
+                steps:
+                  - {node: DetectObject, ports: {label: "${label}"}}
+                  - group: Sequence
+                    steps:
+                      - {node: RotateBy, ports: {radians: "1.57"}}
+                      - {node: DetectObject, ports: {label: "${label}"}}
+                  - group: Sequence
+                    steps:
+                      - {node: RotateBy, ports: {radians: "1.57"}}
+                      - {node: DetectObject, ports: {label: "${label}"}}
+                  - group: Sequence
+                    steps:
+                      - {node: RotateBy, ports: {radians: "1.57"}}
+                      - {node: DetectObject, ports: {label: "${label}"}}
+          - group: Sequence
+            steps:
+              - {node: NavigateToPlace, ports: {place: "${place}", spot: "3"}}
+              - group: Fallback
+                steps:
+                  - {node: DetectObject, ports: {label: "${label}"}}
+                  - group: Sequence
+                    steps:
+                      - {node: RotateBy, ports: {radians: "1.57"}}
+                      - {node: DetectObject, ports: {label: "${label}"}}
+                  - group: Sequence
+                    steps:
+                      - {node: RotateBy, ports: {radians: "1.57"}}
+                      - {node: DetectObject, ports: {label: "${label}"}}
+                  - group: Sequence
+                    steps:
+                      - {node: RotateBy, ports: {radians: "1.57"}}
+                      - {node: DetectObject, ports: {label: "${label}"}}
+          - group: Sequence
+            steps:
+              - {node: Speak, ports: {text: "I cannot find the ${label}"}}
+              - {node: AlwaysFailure}
+
   pick_object:
     description: "Pick up an object (detector label) that the arm camera sees right here; says so and FAILS if it cannot. The robot then holds it"
     params: {label: {required: true}}
@@ -409,7 +483,7 @@ macros:
     example_args: {slot: guest1}
     steps:
       - group: Fallback
-        retry: 2
+        retry: -1          # -1 = ask until the guest answers (it ended the whole task after 3 misheard answers)
         steps:
           - group: Sequence
             steps:
@@ -430,7 +504,7 @@ macros:
               - {node: AlwaysFailure}
       - {node: Speak, ports: {text: "Nice to meet you, {person}. Welcome!", person: "{${slot}_name}"}}
       - group: Fallback
-        retry: 2
+        retry: -1          # -1 = ask until the guest answers
         steps:
           - group: Sequence
             steps:
@@ -450,7 +524,7 @@ macros:
               - {node: Speak, ports: {text: "Sorry, could you say your favourite drink again?"}}
               - {node: AlwaysFailure}
       - {node: Speak, ports: {text: "Got it, {detail}. Good choice!", detail: "{${slot}_drink}"}}
-      - {node: EnrollFace, ports: {person: "{${slot}_name}"}}
+      # the face is remembered later from the arm camera tilted up at the guest (receive_guest): the base camera is too low to see it
 
 
   register_person:
@@ -652,39 +726,68 @@ macros:
       - {macro: say, args: {text: "That's all I have. Thank you!"}}
 
 
+  pick_bag:
+    description: "Carry My Luggage: grasp the paper bag (it has a handle) the arm camera sees where it is, closed loop on the camera; the arm refuses a bag it cannot reach (on the floor), so this FAILS and says nothing then"
+    steps:
+      - group: Fallback
+        steps:
+          - {node: PickObject, ports: {label: handbag}}
+          - {node: PickObject, ports: {label: backpack}}
+          - {node: PickObject, ports: {label: suitcase}}
+          - {node: PickObject, ports: {label: laptop}}      # a black paper bag with handles is called laptop by the detector
+
+  pick_bag_from_host:
+    description: "Carry My Luggage, the bag is out of the arm's reach (on the floor): ask the host to lift it by the handle and hold it out in front of the gripper, then grasp it closed loop on the arm camera; FAILS (so the plan tries the handle-in-gripper handover) when the arm still cannot get it"
+    steps:
+      - group: Sequence          # one unit: a macro with several steps inside a Fallback would be flattened into it, and its first step succeeding would end the Fallback
+        steps:
+          - {node: Speak, ports: {text: "I cannot reach that bag from here. Could you lift it by the handle and hold it out in front of my gripper, about forty centimetres away at chest height? Say ready when you are holding it still."}}
+          - {node: WaitForPhrase, ports: {words: "ready,done,i am ready", timeout_ms: "30000"}}
+          - group: Fallback
+            steps:
+              - {macro: pick_bag}
+              - group: Sequence
+                steps:
+                  - {node: Speak, ports: {text: "I could not get hold of it that way."}}
+                  - {node: AlwaysFailure}
+          - {node: Speak, ports: {text: "I have it, thank you. You can let go."}}
+
   luggage_round:
     description: "Carry My Luggage, started by the spoken start signal (do not use for anything else): ask which bag, perceive the one the referee points at and say which, take the bag the operator hands over (skipped when the arm cannot), wait for the command follow me, follow the operator (obstacle avoiding, a lost operator is searched for) until THEY say stop / we are here or hold a hand up while standing still, give the bag back when they thank the robot, then try to drive back to the start place"
     params: {distance: {default: "1.0"}}
     example_args: {distance: "1.0"}
     steps:
+      - {node: RememberPose, ports: {out_x: "{home_px}", out_y: "{home_py}", out_yaw: "{home_pyaw}"}}      # where the robot stands now = the way back, whatever places.yaml says
       - {macro: say, args: {text: "Okay, let's get started. Which bag would you like me to carry? Please point at it."}}
       - group: Fallback          # wait up to 15 s for a pointing arm that lines up with a bag, then carry on either way
         steps:
           - group: Fallback
             retry: 10
             steps:
-              - {node: PointedObject, ports: {out_place: "{bag_place}"}}
+              - {node: PointedObject, ports: {labels: "backpack,handbag,suitcase,laptop", out_place: "{bag_place}"}}
               - group: Sequence
                 steps:
                   - {node: Sleep, ports: {msec: "1500"}}
                   - {node: AlwaysFailure}
           - {node: AlwaysSuccess}
-      - {node: Speak, ports: {text: "Got it, I'll take the {person}. Could you hand me its handle?", person: "{bag_place}", skip_if_unknown: "true"}}
-      - group: Fallback          # skip rule: no arm or no handover -> follow without the bag
+      - {node: Speak, ports: {text: "Got it, I'll take the {person}.", person: "{bag_place}", skip_if_unknown: "true"}}
+      - group: Fallback          # take the bag; whatever fails, the next way, and in the end follow without the bag (skip rule)
         steps:
-          - group: Sequence
+          - {macro: pick_bag}                        # the arm can reach it where it is (a bag on a table): closed-loop grasp on the arm camera
+          - {macro: pick_bag_from_host}
+          - group: Sequence                          # the old way: the handle is put in the open gripper
             steps:
               - {node: OpenGripper}
               - {node: Speak, ports: {text: "Please put the handle in my gripper and say ready."}}
               - {node: WaitForPhrase, ports: {words: "ready,done,take it", timeout_ms: "30000"}}
               - {node: CloseGripper}
           - {node: AlwaysSuccess}
-      - {node: Speak, ports: {text: "I'm ready whenever you are. Just say follow me."}}
+      - {node: Speak, ports: {text: "I will start following you once you say follow me, and I will stop once you say stop following."}}
       - group: Fallback          # only "follow me" starts the follow; after a minute and a half it starts anyway rather than stand there
         steps:
           - {node: WaitForPhrase, ports: {words: "follow me,follow me please,please follow me", timeout_ms: "90000"}}
           - {node: AlwaysSuccess}
-      - {macro: follow_until_told, args: {distance: "${distance}", words: "stop,we are here,we have arrived,this is the car"}}
+      - {macro: follow_until_told, args: {distance: "${distance}", words: "stop following,stop follow,stop,we are here,we have arrived,this is the car"}}
       - group: Fallback          # give the bag back only after the operator has taken hold of it (they say thank you): letting go earlier is a drop
         steps:
           - group: Sequence
@@ -701,8 +804,10 @@ macros:
               - {node: RetraceTrail, ports: {speed: "0.2"}}
               - group: Fallback
                 steps:
+                  - {node: NavigateToPose, ports: {x: "{home_px}", y: "{home_py}", yaw: "{home_pyaw}"}}
                   - {macro: return_home}
                   - {node: AlwaysSuccess}
+          - {node: NavigateToPose, ports: {x: "{home_px}", y: "{home_py}", yaw: "{home_pyaw}"}}
           - {macro: return_home}
           - {node: AlwaysSuccess}
 
@@ -773,27 +878,29 @@ macros:
 
   offer_seat:
     description: "Look for a free seat (chair, couch, bench), turning up to three quarter turns, drive up to it, point at it and tell the guest to sit there, then wait until the guest is seen sitting (asks once more; goes on after 30 s either way); fails if no seat is found"
+    params: {host: {default: nobody}}      # nobody = no host to sit next to (the validator refuses an empty port value)
+    example_args: {host: John}
     steps:
       - group: Fallback
         steps:
-          - {node: FindFreeSeat, ports: {out_place: "{seat_where}", out_radians: "{seat_rad}"}}
+          - {node: FindFreeSeat, ports: {host: "${host}", out_place: "{seat_where}", out_radians: "{seat_rad}"}}
           - group: Sequence
             steps:
               - {node: RotateBy, ports: {radians: "1.57"}}
-              - {node: FindFreeSeat, ports: {out_place: "{seat_where}", out_radians: "{seat_rad}"}}
+              - {node: FindFreeSeat, ports: {host: "${host}", out_place: "{seat_where}", out_radians: "{seat_rad}"}}
           - group: Sequence
             steps:
               - {node: RotateBy, ports: {radians: "1.57"}}
-              - {node: FindFreeSeat, ports: {out_place: "{seat_where}", out_radians: "{seat_rad}"}}
+              - {node: FindFreeSeat, ports: {host: "${host}", out_place: "{seat_where}", out_radians: "{seat_rad}"}}
           - group: Sequence
             steps:
-              - {node: Speak, ports: {text: "Sorry, I can't see a free seat right now."}}
-              - {node: AlwaysFailure}
+              - {node: Speak, ports: {text: "Sorry, I can't see a free seat right now. Please take any free seat."}}
+              - {node: AlwaysSuccess}          # not a failure: the task goes on (it ended the whole task here, after a guest was already introduced)
       - group: Fallback          # go up to the free seat and point straight at it (the rules say it must be pointed at); if it cannot be reached, point from here
         steps:
           - group: Sequence
             steps:
-              - {node: ApproachDirection, ports: {radians: "{seat_rad}"}}
+              - {node: ApproachDirection, ports: {radians: "{seat_rad}", stop_m: "0.55"}}      # close enough that the pointing arm is clearly at THAT seat (0.9 m was too far to tell which one)
               - group: Fallback
                 steps:
                   - {node: ArmPoint, ports: {radians: "0"}}
@@ -809,14 +916,14 @@ macros:
                       - {node: RotateBy, ports: {radians: "{seat_res}"}}
                   - {node: RotateBy, ports: {radians: "{seat_rad}"}}
                   - {node: AlwaysSuccess}
-              - {node: Speak, ports: {text: "Please take a seat. The {person} is free.", person: "{seat_where}"}}
+              - {node: Speak, ports: {text: "Please take a seat. The {person} is free.", person: "{seat_where}", skip_if_unknown: "true"}}
       - group: Fallback          # make sure the guest really sits (the caller parks the arm only after this: 15 s, one more request, 15 s, then on regardless)
         steps:
-          - {node: WaitForSit, ports: {timeout_ms: "15000"}}
+          - {node: WaitForSit, ports: {timeout_ms: "10000"}}
           - group: Sequence
             steps:
               - {node: Speak, ports: {text: "Please sit down on the free seat I am pointing at."}}
-              - {node: WaitForSit, ports: {timeout_ms: "15000"}}
+              - {node: WaitForSit, ports: {timeout_ms: "10000"}}
           - {node: AlwaysSuccess}
       - group: Fallback
         steps:
@@ -859,6 +966,14 @@ macros:
     example_args: {slot: guest1}
     steps:
       - {macro: go_to_place, args: {place: door}}
+      - {macro: greet_guest, args: {slot: "${slot}"}}
+
+
+  greet_guest:
+    description: "A guest is at the door (the robot is already there): wait for them to step up, welcome them, ask name and favourite drink, tilt the arm camera up, describe them and remember the face. receive_guest = go to the door + this"
+    params: {slot: {default: guest1}}
+    example_args: {slot: guest1}
+    steps:
       - group: Fallback          # the door is open by default: the guest steps up to the robot (a person within 2.5 m). The doorbell detector is NOT used here: on the real robot it fired on
         retry: 180               # voices every 30-70 s (344-533 Hz "tones"), so a person in front is the only trigger; macro wait_for_doorbell still exists for a closed door
         steps:
@@ -881,25 +996,44 @@ macros:
               - {node: Sleep, ports: {msec: "500"}}
           - {node: AlwaysSuccess}
       - {macro: meet_guest, args: {slot: "${slot}"}}
+      - {macro: note_look, args: {slot: "${slot}"}}      # first the plain description; the vision-language one below replaces it when it works
       - group: Fallback          # he / she / they and the age for the introduction and the description (from a vision-language model, else the face model; says they when unsure)
         steps:
           - group: Sequence      # first the arm camera tilted up at the guest (head height; needs a taught look_pose, else ArmLook refuses and nothing moves); the arm is parked whether or not the description worked
             steps:
-              - {node: ArmLook}
+              - group: Fallback          # turn the base to face the guest first: the arm looks and points where the robot faces
+                steps:
+                  - {node: FollowTarget, ports: {timeout_ms: "2500"}}
+                  - {node: AlwaysSuccess}
+              - {node: ArmLook, ports: {search: "true"}}      # tilts on (up, high, mid) until the face detector sees a face
               - group: Fallback
                 steps:
                   - group: Sequence
                     steps:
-                      - {node: DescribeWithVLM, ports: {source: arm, out_gender: "{${slot}_gender}", out_pronoun: "{${slot}_pron}", out_age: "{${slot}_age}"}}
-                      - {node: ArmPark, ports: {rate: "0.08"}}
+                      - group: Fallback          # scan until the face is described: no face / unreadable -> ask the guest to step back and look again
+                        retry: 2
+                        steps:
+                          - group: Sequence
+                            steps:
+                              - {node: DescribeWithVLM, ports: {source: arm, looks: "1", timeout_sec: "8", out_text: "{${slot}_look}", out_gender: "{${slot}_gender}", out_pronoun: "{${slot}_pron}", out_age: "{${slot}_age}"}}
+                              - {node: EnrollFace, ports: {source: arm, best_effort: "true", person: "{${slot}_name}"}}      # the face from the arm camera, tilted up at the guest (the base camera is too low)
+                          - group: Sequence          # the vision model was too slow or saw nothing: the quick face-segmentation description from the same picture (glasses, hair colour, hat, earrings; tens of ms)
+                            steps:
+                              - {node: DescribeAttributes, ports: {source: arm, out_text: "{${slot}_look}"}}
+                              - {node: EnrollFace, ports: {source: arm, best_effort: "true", person: "{${slot}_name}"}}
+                          - group: Sequence
+                            steps:
+                              - {node: Speak, ports: {text: "I cannot see you clearly. Please stand a little bit behind and look at me."}}
+                              - {node: ArmLook, ports: {search: "true"}}      # tilt on again now that the guest has moved
+                              - {node: AlwaysFailure}
+                      - {node: ArmPark, ports: {rate: "0.14"}}
                   - group: Sequence
                     steps:
-                      - {node: ArmPark, ports: {rate: "0.08"}}
+                      - {node: ArmPark, ports: {rate: "0.14"}}
                       - {node: AlwaysFailure}
-          - {node: DescribeWithVLM, ports: {out_gender: "{${slot}_gender}", out_pronoun: "{${slot}_pron}", out_age: "{${slot}_age}"}}
+          - {node: DescribeWithVLM, ports: {out_text: "{${slot}_look}", out_gender: "{${slot}_gender}", out_pronoun: "{${slot}_pron}", out_age: "{${slot}_age}"}}
           - {node: EstimateGender, ports: {out_value: "{${slot}_gender}", out_pronoun: "{${slot}_pron}", out_age: "{${slot}_age}"}}
           - {node: AlwaysSuccess}
-      - {macro: note_look, args: {slot: "${slot}"}}
 
 
   introduce_new_guest:
@@ -922,8 +1056,9 @@ macros:
         steps:
           - {node: ArmPoint, ports: {who: "{${slot}_name}"}}
           - {node: AlwaysSuccess}
-      - {node: Speak, ports: {text: "Hi ${host}, I'd like you to meet {person}. {pron} likes to drink {detail}.", person: "{${slot}_name}", pron: "{${slot}_pron}", detail: "{${slot}_drink}"}}
+      - {node: Speak, ports: {text: "Hi ${host}, I'd like you to meet {person}. {person} likes to drink {detail}.", person: "{${slot}_name}", detail: "{${slot}_drink}"}}      # the name, not he / she: the quick description has no gender
       - {node: Speak, ports: {text: "Everyone, this is {person}.", person: "{${slot}_name}"}}
+      - {macro: tell_look, args: {slot: "${slot}"}}      # what the arm camera / vision model saw (glasses, shirt, hair, accessories); silent when nothing was certain
       - {macro: look_at_guest, args: {slot: "${slot}"}}
       - group: Fallback          # now the host is the one introduced: point at them (found by their enrolled face, else the nearest person)
         steps:
@@ -938,7 +1073,7 @@ macros:
     steps:
       - group: Fallback
         steps:
-          - {node: ArmPark, ports: {rate: "0.08"}}
+          - {node: ArmPark, ports: {rate: "0.14"}}
           - {node: AlwaysSuccess}
 
 
@@ -953,14 +1088,14 @@ macros:
           - {node: ArmPoint, ports: {who: "{${a}_name}"}}
           - {node: AlwaysSuccess}
       - {node: Speak, ports: {text: "Hi {person}, I'd like you to meet {detail}.", person: "{${b}_name}", detail: "{${a}_name}"}}
-      - {node: Speak, ports: {text: "By the way, {pron} likes to drink {detail}.", pron: "{${a}_pron}", detail: "{${a}_drink}"}}
+      - {node: Speak, ports: {text: "By the way, {person} likes to drink {detail}.", person: "{${a}_name}", detail: "{${a}_drink}"}}
       - {macro: look_at_guest, args: {slot: "${a}"}}
       - group: Fallback
         steps:
           - {node: ArmPoint, ports: {who: "{${b}_name}"}}
           - {node: AlwaysSuccess}
       - {node: Speak, ports: {text: "Hi {person}, I'd like you to meet {detail}.", person: "{${a}_name}", detail: "{${b}_name}"}}
-      - {node: Speak, ports: {text: "By the way, {pron} likes to drink {detail}.", pron: "{${b}_pron}", detail: "{${b}_drink}"}}
+      - {node: Speak, ports: {text: "By the way, {person} likes to drink {detail}.", person: "{${b}_name}", detail: "{${b}_drink}"}}
 
 
   enroll_host:
@@ -989,15 +1124,20 @@ macros:
       - {macro: receive_guest, args: {slot: guest1}}
       - {macro: guide_to, args: {place: "${living_place}"}}
       - {macro: introduce_new_guest, args: {slot: guest1, host: "${host}", host_drink: "${host_drink}", host_pron: "${host_pron}"}}
-      - {macro: offer_seat}
-      - {macro: park_arm}
+      - {macro: offer_seat, args: {host: "${host}"}}
       - {node: Speak, ports: {text: "Everyone, I will go back to the door now to invite the next guest."}}
-      - {macro: receive_guest, args: {slot: guest2}}
+      - group: Parallel          # fold the arm WHILE driving back to the door: the park (15-30 s) no longer comes before the drive
+        success_count: 2
+        failure_count: 1
+        steps:
+          - {macro: park_arm}
+          - {macro: go_to_place, args: {place: door}}
+      - {macro: greet_guest, args: {slot: guest2}}
       - {macro: guide_to, args: {place: "${living_place}"}}
       - {macro: introduce_new_guest, args: {slot: guest2, host: "${host}", host_drink: "${host_drink}", host_pron: "${host_pron}"}}
       - {macro: introduce_pair, args: {a: guest1, b: guest2}}
       - {macro: describe_guest, args: {slot: guest1}}
-      - {macro: offer_seat}
+      - {macro: offer_seat, args: {host: "${host}"}}
       - {macro: park_arm}
       - {node: Speak, ports: {text: "That's everyone. Enjoy the party!"}}
 
@@ -1007,7 +1147,7 @@ macros:
     params: {distance: {default: "1.0"}, words: {default: "stop,we are here,we have arrived"}}
     example_args: {distance: "1.0"}
     steps:
-      - {macro: say, args: {text: "Okay, I'll follow you. Say stop when we get there."}}
+      - {macro: say, args: {text: "Okay, I'll follow you. Say stop following when we get there."}}
       - group: Sequence
         retry: 3
         steps:
@@ -1016,7 +1156,19 @@ macros:
             success_count: 1
             steps:
               - {node: FollowTarget, ports: {approach: "true", distance: "${distance}", until_cancelled: "true", lock: "true", trail: "true", timeout_ms: "900000"}}
-              - {node: WaitForStop, ports: {words: "${words}", timeout_ms: "900000"}}
+              - group: Fallback          # a stop word while the operator is still walking: ask; yes stops, no (or silence) keeps following
+                retry: 50
+                steps:
+                  - group: Sequence
+                    steps:
+                      - {node: WaitForStop, ports: {words: "${words}", timeout_ms: "900000", confirm: "true", out_moving: "{walking}"}}
+                      - group: Fallback
+                        steps:
+                          - {node: IsEmpty, ports: {value: "{walking}"}}
+                          - group: Sequence
+                            steps:
+                              - {node: Speak, ports: {text: "Are you sure? It seems you are still walking. Say yes to stop, or no to keep going."}}
+                              - {node: WaitForPhrase, ports: {words: "yes,yeah,yep,sure,stop", timeout_ms: "8000"}}
       - {macro: say, args: {text: "Okay, I'm stopping here."}}
 
 
@@ -1162,36 +1314,122 @@ macros:
               - {macro: park_arm}
               - {macro: serve_order_tray, args: {slot: "${slot}"}}
 
+  scan_for_wave:
+    description: "Restaurant: look for a waving customer in one turn on the spot (four views, a quarter turn apart); fails when nobody waves"
+    steps:
+      - group: Fallback
+        steps:
+          - {node: IsPersonWaving}
+          - group: Sequence
+            steps:
+              - {node: RotateBy, ports: {radians: "1.57"}}
+              - {node: Sleep, ports: {msec: "1200"}}
+              - {node: IsPersonWaving}
+          - group: Sequence
+            steps:
+              - {node: RotateBy, ports: {radians: "1.57"}}
+              - {node: Sleep, ports: {msec: "1200"}}
+              - {node: IsPersonWaving}
+          - group: Sequence
+            steps:
+              - {node: RotateBy, ports: {radians: "1.57"}}
+              - {node: Sleep, ports: {msec: "1200"}}
+              - {node: IsPersonWaving}
+
+  find_customer:
+    description: "Restaurant in a room the robot has not seen: look around, and when nobody waves drive to the nearest unexplored edge of the map being built, look around again (up to six stops); FAILS when nobody waved anywhere"
+    steps:
+      - group: Fallback
+        retry: 6
+        steps:
+          - {macro: scan_for_wave}
+          - group: Sequence
+            steps:
+              - {node: GoToFrontier}
+              - {node: AlwaysFailure}
+
+  reach_customer:
+    description: "Restaurant: walk up to the person who waved; when blocked clear the costmaps and try again, then say it cannot get closer and carries on from where it is (never fails)"
+    steps:
+      - group: Fallback
+        steps:
+          - group: Sequence          # approach_person has two steps: not a bare macro call inside a Fallback (it would be flattened into it)
+            steps:
+              - {macro: approach_person}
+          - group: Sequence
+            steps:
+              - {node: ClearCostmaps}
+              - {node: RotateBy, ports: {radians: "0.5"}}
+              - {macro: approach_person}
+          - group: Sequence
+            steps:
+              - {node: Speak, ports: {text: "Excuse me, I cannot get any closer, so I will take your order from here."}}
+              - {node: AlwaysSuccess}
+
+  goto_pose:
+    description: "Drive to a remembered pose (x, y, yaw from RememberPose); when blocked clear the costmaps and try again, then say so and carry on from where it is (never fails)"
+    params: {x: {required: true}, y: {required: true}, yaw: {required: true}}
+    example_args: {x: "{bar_px}", y: "{bar_py}", yaw: "{bar_pyaw}"}
+    steps:
+      - group: Fallback
+        steps:
+          - {node: NavigateToPose, ports: {x: "${x}", y: "${y}", yaw: "${yaw}"}}
+          - group: Sequence
+            steps:
+              - {node: ClearCostmaps}
+              - {node: NavigateToPose, ports: {x: "${x}", y: "${y}", yaw: "${yaw}"}}
+          - group: Sequence
+            steps:
+              - {node: Speak, ports: {text: "I cannot get all the way there, I will carry on from here."}}
+              - {node: AlwaysSuccess}
+
   restaurant_round:
     description: "Restaurant for two customers, one after the other: a customer waves, walk up, remember where they are, take and confirm the order, go back to the Kitchen-bar (remembered at the start) and tell it, pick each item (up to three) from the Kitchen-bar with the arm and put it on the customer's table (serve_order_tray = the no-arm tray fallback)"
     steps:
       - {node: RememberPose, ports: {out_x: "{bar_px}", out_y: "{bar_py}", out_yaw: "{bar_pyaw}"}}      # the Kitchen-bar = where the robot starts: in a map built live its own origin, so places.yaml cannot know it
-      - {macro: find_waving_person}
-      - {macro: approach_person}
-      - {macro: see_customer}
-      - {macro: note_look, args: {slot: customer1}}
-      - {node: RememberPose, ports: {out_x: "{customer1_px}", out_y: "{customer1_py}", out_yaw: "{customer1_pyaw}"}}
-      - {macro: take_order, args: {slot: customer1}}
-      - {node: NavigateToPose, ports: {x: "{bar_px}", y: "{bar_py}", yaw: "{bar_pyaw}"}}
-      - {macro: tell_order, args: {slot: customer1}}
+      # one block per customer (not a macro: macros nest only 4 deep). A customer that cannot be finished is given up on, so the next one is still served
       - group: Fallback
         steps:
-          - {node: ExtractOrder, ports: {text: "{customer1_order}", out_item1: "{customer1_item1}", out_item2: "{customer1_item2}", out_item3: "{customer1_item3}"}}
-          - {node: AlwaysSuccess}
-      - {macro: serve_order, args: {slot: customer1}}
-      - {macro: find_waving_person}
-      - {macro: approach_person}
-      - {macro: see_customer}
-      - {macro: note_look, args: {slot: customer2}}
-      - {node: RememberPose, ports: {out_x: "{customer2_px}", out_y: "{customer2_py}", out_yaw: "{customer2_pyaw}"}}
-      - {macro: take_order, args: {slot: customer2}}
-      - {node: NavigateToPose, ports: {x: "{bar_px}", y: "{bar_py}", yaw: "{bar_pyaw}"}}
-      - {macro: tell_order, args: {slot: customer2}}
+          - group: Sequence
+            steps:
+              - {macro: find_customer}
+              - {macro: reach_customer}
+              - {macro: see_customer}
+              - {macro: note_look, args: {slot: "customer1"}}
+              - {node: RememberPose, ports: {out_x: "{customer1_px}", out_y: "{customer1_py}", out_yaw: "{customer1_pyaw}"}}
+              - {macro: take_order, args: {slot: "customer1"}}
+              - {macro: goto_pose, args: {x: "{bar_px}", y: "{bar_py}", yaw: "{bar_pyaw}"}}
+              - {macro: tell_order, args: {slot: "customer1"}}
+              - group: Fallback
+                steps:
+                  - {node: ExtractOrder, ports: {text: "{customer1_order}", out_item1: "{customer1_item1}", out_item2: "{customer1_item2}", out_item3: "{customer1_item3}"}}
+                  - {node: AlwaysSuccess}
+              - {macro: serve_order, args: {slot: "customer1"}}
+          - group: Sequence
+            steps:
+              - {node: Speak, ports: {text: "I could not finish that order, I am sorry."}}
+              - {node: AlwaysSuccess}
       - group: Fallback
         steps:
-          - {node: ExtractOrder, ports: {text: "{customer2_order}", out_item1: "{customer2_item1}", out_item2: "{customer2_item2}", out_item3: "{customer2_item3}"}}
-          - {node: AlwaysSuccess}
-      - {macro: serve_order, args: {slot: customer2}}
+          - group: Sequence
+            steps:
+              - {macro: find_customer}
+              - {macro: reach_customer}
+              - {macro: see_customer}
+              - {macro: note_look, args: {slot: "customer2"}}
+              - {node: RememberPose, ports: {out_x: "{customer2_px}", out_y: "{customer2_py}", out_yaw: "{customer2_pyaw}"}}
+              - {macro: take_order, args: {slot: "customer2"}}
+              - {macro: goto_pose, args: {x: "{bar_px}", y: "{bar_py}", yaw: "{bar_pyaw}"}}
+              - {macro: tell_order, args: {slot: "customer2"}}
+              - group: Fallback
+                steps:
+                  - {node: ExtractOrder, ports: {text: "{customer2_order}", out_item1: "{customer2_item1}", out_item2: "{customer2_item2}", out_item3: "{customer2_item3}"}}
+                  - {node: AlwaysSuccess}
+              - {macro: serve_order, args: {slot: "customer2"}}
+          - group: Sequence
+            steps:
+              - {node: Speak, ports: {text: "I could not finish that order, I am sorry."}}
+              - {node: AlwaysSuccess}
 
   # ---- arm tasks (the arm extension does nothing live until `live: true`; objects come from the arm eye, tools/arm/arm_eye.sh) ----
   dispose_rubbish:

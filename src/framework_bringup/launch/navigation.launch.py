@@ -155,9 +155,6 @@ def _nav2(context, sim):
         return Node(package=pkg, executable=exe, name=name, output='screen', parameters=p,
                     remappings=list(remap))
     return [
-        # /scan without the beams that hit the robot's own body: costmaps and collision_monitor read /scan_filtered
-        Node(package='bt_common', executable='scan_mask_node', name='scan_mask_node', output='screen',
-             parameters=[{'use_sim_time': sim}]),
         *([Node(package='bt_common', executable='depth_cloud_node', name='depth_cloud_node', output='screen',
                 parameters=[{'use_sim_time': sim}])] if flag(context, 'depth_obstacles') and flag(context, 'depth_cloud_node') else []),
         n('nav2_controller', 'controller_server', 'controller_server', to_nav),
@@ -178,7 +175,10 @@ def _actions(context):
     sim = flag(context, 'use_sim_time')
     nav_cfg = load_yaml(param_path(context, 'navigation.yaml'))
     bond = float(nav_cfg.get('navigation', {}).get('bond_timeout', 10.0))
-    out = []
+    # /scan without the beams that hit the robot's own body: slam_toolbox, AMCL, costmaps and collision_monitor all read /scan_filtered,
+    # so it runs in every mode (a mapping session has navigation:=false and would otherwise never get a scan)
+    out = [Node(package='bt_common', executable='scan_mask_node', name='scan_mask_node', output='screen',
+                parameters=[{'use_sim_time': sim}])]
     if flag(context, 'publish_static_tf'):
         out += _static_tfs(nav_cfg)
     if slam == 'slam_toolbox':

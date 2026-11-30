@@ -12,8 +12,10 @@ import urllib.request
 
 import cv2
 
-PROMPT = ('Describe the person in this photo as JSON with exactly these keys: top_colour, top_type, bottom_colour, hair_colour, hair_style, glasses (yes or no), '
-          'gender (man or woman), age_estimate (a number). Colours are one plain word. Only what you can see; use null for anything not visible. Output only the JSON.')
+PROMPT = ('Describe the person in this photo as JSON with exactly these keys: top_colour, top_type, bottom_colour, hair_colour, hair_length (bald, short, medium or long), '
+          'hair_style (one or two words, e.g. straight, curly, ponytail, bun, braids), glasses (yes or no), accessories (a short list of what is visible: hat, earrings, necklace, '
+          'watch, scarf, mask, headphones, bracelet, tie; empty list when none), gender (man or woman), age_estimate (a number). Colours are one plain word. '
+          'Only what you can see; use null for anything not visible. Output only the JSON.')
 
 SCENE_PROMPT = ('The person inside the green box is a guest. Answer as JSON with exactly these keys: where (a short phrase for where the guest is, relative to furniture or objects, '
                 'e.g. "sitting on the couch next to the tv"), with (a short phrase naming who is right next to the guest, e.g. "a woman in a red top", or null when they are alone). '
@@ -51,7 +53,9 @@ def parse(text):
         age = int(float(str(d.get('age_estimate', d.get('age', 0))).split('-')[0]))
     except ValueError:
         age = 0
-    return {'top': word(d.get('top_colour')), 'top_type': word(d.get('top_type')), 'bottom': word(d.get('bottom_colour')), 'hair': word(d.get('hair_colour')),
+    acc = d.get('accessories')
+    acc = ', '.join(word(a) for a in acc if word(a)) if isinstance(acc, list) else word(acc)
+    return {'hair_length': word(d.get('hair_length')), 'accessories': '' if acc in ('none', 'no') else acc, 'top': word(d.get('top_colour')), 'top_type': word(d.get('top_type')), 'bottom': word(d.get('bottom_colour')), 'hair': word(d.get('hair_colour')),
             'hair_style': word(d.get('hair_style')), 'glasses': 'yes' if glasses in ('yes', 'true') else 'no' if glasses in ('no', 'false') else '',
             'gender': gender, 'age': age if 1 <= age <= 110 else 0}
 
@@ -63,7 +67,7 @@ def combine(looks, min_share=1.0):
     if not looks:
         return {}
     out = {}
-    for k in ('top', 'top_type', 'bottom', 'hair', 'hair_style', 'glasses'):
+    for k in ('top', 'top_type', 'bottom', 'hair', 'hair_length', 'hair_style', 'accessories', 'glasses'):
         vals = [l[k] for l in looks if l.get(k)]
         out[k] = max(set(vals), key=vals.count) if vals else ''
     g = [l['gender'] for l in looks if l.get('gender')]
@@ -79,17 +83,21 @@ def sentence(a):
     who = ('a ' + a['gender'] if a.get('gender') else 'a person') + (f' of about {a["age"]}' if a.get('age') else '')
     wear = ' '.join(w for w in (a.get('top'), a.get('top_type')) if w)
     parts = [who + (f' wearing a {wear}' if wear else '')]
-    withs = [' '.join(w for w in (a.get('hair_style'), a.get('hair'), 'hair') if w)] if a.get('hair') or a.get('hair_style') else []
+    withs = [' '.join(w for w in (a.get('hair_length'), a.get('hair_style'), a.get('hair'), 'hair') if w)] if a.get('hair') or a.get('hair_style') or a.get('hair_length') else []
     if a.get('glasses') == 'yes':
         withs.append('glasses')
+    withs += [x.strip() for x in a.get('accessories', '').split(',') if x.strip()]
     if withs:
-        parts.append('with ' + ' and '.join(withs))
+        parts.append('with ' + (', '.join(withs[:-1]) + ' and ' if len(withs) > 1 else '') + withs[-1])
     s = ', '.join(parts)
     return s if (a.get('gender') or a.get('top') or a.get('hair') or a.get('glasses') == 'yes') else ''
 
 
 def ask(url, bgr, timeout=20.0, prompt=PROMPT):
     """One look: the model's raw reply for a BGR image. Raises RuntimeError with a readable reason (no server, no vision, timeout)."""
+    h, w = bgr.shape[:2]
+    if max(h, w) > 640:          # image tokens, and so the time per look, grow with the picture; 640 px still shows glasses, hair and a shirt (a full 1280x720 frame took 10-14 s on the busy GPU)
+        bgr = cv2.resize(bgr, (int(w * 640 / max(h, w)), int(h * 640 / max(h, w))), interpolation=cv2.INTER_AREA)
     ok, buf = cv2.imencode('.jpg', bgr)
     if not ok:
         raise RuntimeError('cannot encode the image')

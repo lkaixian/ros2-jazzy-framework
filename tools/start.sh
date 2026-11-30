@@ -21,10 +21,10 @@ mode=${1:-}
 [ $# -gt 0 ] && shift
 task=""
 if [ "$mode" = task ]; then task=${1:-}; [ $# -gt 0 ] && shift; fi
-LIST="" MOVE="" OAK="" RVIZ="" MAP="" POSE="" HOST="" DRINK="" PRON="he" PASS=()
+LIST="" MOVE="" OAK="" RVIZ="" DEPTHLIDAR="" MAP="" POSE="" HOST="" DRINK="" PRON="he" PASS=()
 while [ $# -gt 0 ]; do
   case $1 in
-    --list) LIST=1 ;; --move) MOVE=1 ;; --oak) OAK=1 ;; --rviz) RVIZ=1 ;;
+    --list) LIST=1 ;; --move) MOVE=1 ;; --depth-lidar) DEPTHLIDAR=1 ;; --oak) OAK=1 ;; --rviz) RVIZ=1 ;;
     --map|--pose|--host|--drink|--pron)
       [ $# -ge 2 ] || { echo "$1 needs a value" >&2; exit 2; }
       case $1 in --map) MAP=$2 ;; --pose) POSE=$2 ;; --host) HOST=$2 ;; --drink) DRINK=$2 ;; --pron) PRON=$2 ;; esac
@@ -46,6 +46,17 @@ if { [ "$mode" = base ] || [ "$mode" = task ]; } && [ -z "$LIST" ] && pgrep -f '
   echo "run tools/start.sh stop first (or Ctrl+C the terminal that started it)." >&2
   exit 1
 fi
+
+# a lidar that does not answer shows up minutes later as "operation time out" and a robot that cannot localise: ask it now (LIDAR_CHECK=0 skips)
+if [ -n "$DEPTHLIDAR" ]; then   # TEMPORARY: lidar dead, the front depth camera is /scan (narrow view: spotter beside the robot, slow)
+  export DEPTH_LIDAR=1
+  echo "DEPTH_LIDAR=1: no lidar; /scan comes from the RealSense depth image (front 87 degrees). Weaker localisation, blind sides and back." >&2
+fi
+if [ "$mode" = task ] && [ -n "$MOVE" ] && [ -z "$LIST" ] && [ -z "$DEPTHLIDAR" ] && [ "${LIDAR_CHECK:-1}" != 0 ]; then
+  python3 "$here/lidar_check.py" >/tmp/robot_start_lidar_check.txt 2>&1 || { cat /tmp/robot_start_lidar_check.txt >&2; echo "the lidar check failed (LIDAR_CHECK=0 starts anyway)." >&2; exit 1; }
+fi
+
+case $task in edu_luggage|help_me_carry) export OBJECT_CONF=${OBJECT_CONF:-0.25} ;; esac     # the detector calls a black paper bag 'laptop' 0.32 / 'suitcase' 0.12: the default 0.4 never reports it (the bag labels are in luggage_round)
 
 estop_port() {
   if [ -n "${ESTOP_PORT:-}" ]; then echo "$ESTOP_PORT"
@@ -97,13 +108,16 @@ case $mode in
     case " $ARM_TASKS " in *" $task "*) NOTES+=("this task uses the arm: start tools/arm/arm_up.sh (and tools/arm/arm_eye.sh) first; the arm still only moves when live: true") ;; esac
     base
     case " $ARM_DRIVER_TASKS " in *" $task "*)
+      if [ "${NO_ARM:-0}" = 1 ]; then echo "NO_ARM=1: the arm driver is NOT started (arm steps fail at once and the plans skip them)" >&2; continue_without_arm=1; fi
       NOTES+=("the arm driver starts with this task (tools/arm/arm_up.sh): Ctrl+C parks the arm first, which can take up to 2 minutes: do not unplug or cut the 12 V until 'stopped'; the arm still only moves when live: true")
-      add arm_up "tools/arm/arm_up.sh" ;; esac
+      [ -z "${continue_without_arm:-}" ] && add arm_up "tools/arm/arm_up.sh" ;; esac
     add "$task" "ros2 launch framework_bringup $task.launch.py dry_run:=$([ -n "$MOVE" ] && echo false || echo true)$LAUNCH_ARGS" ;;
   *) sed -n 2,12p "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
 
 [ -n "$RVIZ" ] && add rviz "rviz2 -d $repo/tools/rviz/edu_view.rviz"     # map + costmaps + scan + every camera (tools/rviz/edu_view.rviz)
+[ -n "$RVIZ" ] && case $task in edu_luggage|help_me_carry) add followview "python3 $repo/tools/follow_view.py"; add followrqt "ros2 run rqt_image_view rqt_image_view /follow/view" ;; esac     # who it follows: the followed person boxed green
+[ -n "$RVIZ" ] && [ "$task" = edu_reception ] && { add seatview "python3 $repo/tools/seat_view.py $HOST"; add seatrqt "ros2 run rqt_image_view rqt_image_view /seats/view"; add armview "python3 $repo/tools/arm_view.py"; add armrqt "ros2 run rqt_image_view rqt_image_view /arm/view"; }     # which seats are free (green) / occupied (red)
 for n in "${NOTES[@]:-}"; do [ -n "$n" ] && echo "NOTE: $n"; done
 for i in "${!NAMES[@]}"; do printf '%-9s %s\n' "${NAMES[$i]}" "${CMDS[$i]}"; done
 [ -n "$LIST" ] && exit 0

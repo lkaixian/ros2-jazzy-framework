@@ -22,6 +22,7 @@ from builtin_interfaces.msg import Duration
 from control_msgs.action import FollowJointTrajectory, GripperCommand
 from control_msgs.msg import JointTrajectoryControllerState
 from dynamixel_interfaces.srv import GetDataFromDxl
+from face_recognition_msgr.msg import FaceArray
 from object_detection_msgr.msg import ObjectArray
 from rclpy.action import ActionClient
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
@@ -54,7 +55,7 @@ class ArmExtension(ExtensionExecutor):
                          approach_m=0.06, grasp_pitch_deg=0.0, grasp_depth_offset_m=0.03,
                          workspace_min=[0.05, -0.4, -0.3], workspace_max=[0.45, 0.4, 0.4],
                          gripper_open_gap_mm=60.0, gripper_max_gap_mm=72.0, gripper_max_effort=20.0, goal_current_cap=250,
-                         object_width_mm=[''], places=[''], track_err=0.3, track_sec=1.5, rest_pose=[0.0, -1.85, 1.52, 0.45], look_pose=[0.0],
+                         object_width_mm=[''], places=[''], track_err=0.3, track_sec=1.5, rest_pose=[0.0, -1.85, 1.52, 0.45], look_pose=[0.0], look_down_pose=[0.0], look_high_pose=[0.0], look_min_face_px=60.0,
                          point_rate=0.08, point_rate_max=0.25).items():
             self.declare_parameter(k, v)
         self.p = lambda k: self.get_parameter(k).value
@@ -66,6 +67,8 @@ class ArmExtension(ExtensionExecutor):
         self.create_subscription(JointState, self.p('joint_topic'), self._on_js, 10)
         self.create_subscription(JointTrajectoryControllerState, self.p('state_topic'), self._on_state, 10)
         self.create_subscription(ObjectArray, self.p('objects_topic'), self._on_objs, qos_profile_sensor_data)
+        self.arm_faces = (0.0, 0)      # (time, number of faces big enough) from the arm camera: ArmLook search=true tilts on until one is seen
+        self.create_subscription(FaceArray, 'faces_arm', lambda m: setattr(self, 'arm_faces', (time.monotonic(), sum(1 for f in m.faces if f.x_max - f.x_min >= self.p('look_min_face_px')))), 10)
         self.create_subscription(Image, self.p('depth_topic'), self._on_depth, qos_profile_sensor_data)
         self.fixed_k = None
         self.people, self.people_t = None, 0.0      # people/bearings from pose_extension: where each person is, for ArmPoint who=<name>
@@ -259,15 +262,43 @@ class ArmExtension(ExtensionExecutor):
         return True, ('parked' if self.p('live') else f'DRY: park checked, would take {secs:.0f} s')
 
     def _look(self, ports, ctl):
-        """Tilt up to the taught look_pose (4 joints: teach it with tools/arm/teach.py while the arm camera shows a standing person's face), over the checked route, at point_rate."""
-        q = self.p('look_pose')
-        if len(q) != len(JOINTS):
-            return False, 'no look_pose taught (extensions.yaml arm_extension_node look_pose: 4 joints)'
-        try:
-            secs = self._go([dict(zip(JOINTS, q))], ctl, 'look', self._rate(ports) or self.p('point_rate'))
-        except ArmError as e:
-            return False, str(e)
-        return True, ('looking up' if self.p('live') else f'DRY: look checked, would take {secs:.0f} s')
+        """Tilt to a taught look pose (4 joints each, taught with tools/arm/teach.py), over the checked route, at point_rate: pose=up (look_pose: a standing person's face), down (look_down_pose:
+        the floor in front), high (look_high_pose), mid (halfway between up and down). search=true: start at up and, while the yolo-face detector sees no face in the arm camera for 1.5 s,
+        try the next pose (up, high if taught, mid), stopping at the first that shows a face; when none does it goes back to up and still succeeds (the plan then asks the guest to step back). A pose the route check refuses is skipped."""
+        which = port_str(ports, 'pose', 'up')
+        if which not in ('up', 'down', 'high', 'mid'):
+            return False, "pose must be 'up', 'down', 'high' or 'mid'"
+        taught = {'up': self.p('look_pose'), 'down': self.p('look_down_pose'), 'high': self.p('look_high_pose')}
+        taught = {k: list(v) for k, v in taught.items() if len(v) == len(JOINTS)}
+        if 'up' in taught and 'down' in taught:
+            taught['mid'] = [(a + b) / 2 for a, b in zip(taught['up'], taught['down'])]
+        search = str(ports.get('search', 'false')).lower() == 'true'
+        order = [k for k in ('up', 'high', 'mid') if k in taught] if search else [which]
+        if not order or order[0] not in taught:
+            return False, f'no look pose taught for {which} (extensions.yaml arm_extension_node look_pose / look_down_pose / look_high_pose: 4 joints)'
+        rate, tried = self._rate(ports) or self.p('point_rate'), []
+        for name in order:
+            try:
+                secs = self._go([dict(zip(JOINTS, taught[name]))], ctl, 'look', rate)
+            except ArmError as e:
+                tried.append(f'{name}: {e}')
+                continue
+            if not search:
+                return True, (f'looking {name}' if self.p('live') else f'DRY: look checked, would take {secs:.0f} s')
+            if not self.p('live'):
+                return True, f'DRY: look {name} checked, would take {secs:.0f} s'
+            end = time.monotonic() + 1.5
+            while time.monotonic() < end and not ctl.cancelled:
+                t, n = self.arm_faces
+                if n and time.monotonic() - t < 1.0:
+                    return True, f'looking {name}: a face is in view'
+                ctl.sleep(0.2)
+            tried.append(f'{name}: no face')
+        try:      # none showed a face: back to the usual head-height pose and carry on (the caller asks the guest to step back and looks again); failing here would leave the arm anywhere
+            self._go([dict(zip(JOINTS, taught[order[0]]))], ctl, 'look', rate)
+        except ArmError:
+            pass
+        return True, 'no face seen at any look pose (' + '; '.join(tried) + '): back at ' + order[0]
 
     def _point(self, ports, ctl):
         """Point the gripper along a direction (radians left of the arm's forward; e.g. FindFreeSeat out_radians), at the nearest pose that is inside the taught joint range

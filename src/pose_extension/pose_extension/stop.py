@@ -64,11 +64,15 @@ class StopGate:
         xs, ys = [p[1] for p in h], [p[2] for p in h]
         return math.hypot(max(xs) - min(xs), max(ys) - min(ys)) <= self.still_m
 
-    def check(self, pid, now):
-        """'voice', 'sign', or '' (keep going). pid = the tracked operator (None = unknown)."""
+    def check(self, pid, now, ask=False):
+        """'voice', 'sign', 'moving' (ask=True only: the stop word came while the operator walks: the caller asks "are you sure?") or '' (keep going).
+        pid = the tracked operator (None = unknown)."""
         heard = self.voice_t is not None and now - self.voice_t <= self.voice_window
         if heard and (pid is None or self.still(pid, now)):
             return 'voice'
+        if heard and ask:
+            self.voice_t = None
+            return 'moving'
         if heard:
             self.ignored += 1            # said while the operator was walking: not an order (counted, so a test or log can see it)
             self.voice_t = None
