@@ -47,6 +47,11 @@ if { [ "$mode" = base ] || [ "$mode" = task ]; } && [ -z "$LIST" ] && pgrep -f '
   exit 1
 fi
 
+# a lidar that does not answer shows up minutes later as "operation time out" and a robot that cannot localise: ask it now (LIDAR_CHECK=0 skips)
+if [ "$mode" = task ] && [ -n "$MOVE" ] && [ -z "$LIST" ] && [ "${LIDAR_CHECK:-1}" != 0 ]; then
+  python3 "$here/lidar_check.py" >/tmp/robot_start_lidar_check.txt 2>&1 || { cat /tmp/robot_start_lidar_check.txt >&2; echo "the lidar check failed (LIDAR_CHECK=0 starts anyway)." >&2; exit 1; }
+fi
+
 estop_port() {
   if [ -n "${ESTOP_PORT:-}" ]; then echo "$ESTOP_PORT"
   elif [ -e /dev/estop ]; then echo /dev/estop
