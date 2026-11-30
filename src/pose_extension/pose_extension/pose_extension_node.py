@@ -1,6 +1,7 @@
 import json
 import math
 import os
+import threading
 import time
 
 import cv2
@@ -71,8 +72,10 @@ class PoseExtension(ExtensionExecutor):
         for k, v in dict(persons_topic='persons', objects_topic='objects', window_sec=1.5, max_age_sec=0.7,
                          faces_topic='faces', image_topic='/camera/image_raw', face_parsing_model='',
                          min_face_px=attributes.MIN_FACE_PX, candidates_topic='/arm_eye/objects', categories_file='', hfov_deg=69.0, genderage_model='', odom_topic='odom', vlm_url='http://127.0.0.1:8080', vlm_timeout_sec=20.0,
-                         arm_image_topic='/arm_cam/rgb/image_raw', arm_image_rotate=180).items():
+                         arm_image_topic='/arm_cam/rgb/image_raw', arm_image_rotate=180, vlm_warmup=True).items():
             self.declare_parameter(k, v)
+        if self.get_parameter('vlm_warmup').value:      # the first image request to llama-server took 14 s (it prepares the vision encoder on first use): do it now, in the background, so the first real look is fast
+            threading.Thread(target=self._warm_vlm, daemon=True).start()
         self.hist = defaultdict(lambda: deque(maxlen=120))   # track_id -> [(t, kps)]
         self.book = PeopleBook()    # who is in the room and what each looks like (stable ids), for unique descriptions, locations and names
         self.create_subscription(PersonArray, self.get_parameter('persons_topic').value,
@@ -321,6 +324,19 @@ class PoseExtension(ExtensionExecutor):
             colour = dominant_colour(frame[max(0, int(y1 * fy)):int(y2 * fy), max(0, int(x1 * fx)):int(x2 * fx)])
         place = seat_place(f'{colour} {label}' if colour else label, bearing)        # as the robot sees it: 'red backpack on my left'
         return True, f'pointing at the {place}', {'out_label': label, 'out_colour': colour, 'out_place': place, 'out_bbox': f'{x1:.0f},{y1:.0f},{x2:.0f},{y2:.0f}', 'out_bearing': f'{bearing:.2f}'}
+
+    def _warm_vlm(self):
+        """One throw-away image question to the vision server, retried until it is up (up to 5 minutes)."""
+        import numpy as np
+        blank, end = np.full((224, 224, 3), 127, np.uint8), time.monotonic() + 300.0
+        while time.monotonic() < end:
+            try:
+                t0 = time.monotonic()
+                vlm.ask(self.get_parameter('vlm_url').value, blank, 120.0)
+                self.get_logger().info(f'vision model warmed up ({time.monotonic() - t0:.1f} s)')
+                return
+            except RuntimeError:
+                time.sleep(5.0)
 
     def _describe_vlm(self, ports, ctl):
         """Describe the nearest person (or track_id) with the vision-language model: clothes, hair, glasses, gender, age, in one JSON per look, voted over `looks` looks

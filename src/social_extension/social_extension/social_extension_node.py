@@ -180,9 +180,10 @@ class SocialExtension(ExtensionExecutor):
             return False, "source must be 'base' or 'arm'"
         res, err = call_service(self.enroll_arm if source == 'arm' else self.enroll, Enroll.Request(name=name), ctl,
                                 self.get_parameter('enroll_timeout_sec').value)
-        if res is None:
-            return False, err
-        return res.ok, res.message
+        ok, msg = (False, err) if res is None else (res.ok, res.message)
+        if not ok and port_bool(ports, 'best_effort', False):      # a bonus step: a missing face must not end the plan
+            return True, f'skipped, not enrolled: {msg}'
+        return ok, msg
 
 
 def main(args=None):

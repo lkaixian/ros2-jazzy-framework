@@ -996,10 +996,7 @@ macros:
                   - group: Sequence
                     steps:
                       - {node: DescribeWithVLM, ports: {source: arm, out_text: "{${slot}_look}", out_gender: "{${slot}_gender}", out_pronoun: "{${slot}_pron}", out_age: "{${slot}_age}"}}
-                      - group: Fallback          # the face is remembered from the arm camera, tilted up at the guest (the base camera is too low to see it); a bonus, never fails the task
-                        steps:
-                          - {node: EnrollFace, ports: {source: arm, person: "{${slot}_name}"}}
-                          - {node: AlwaysSuccess}
+                      - {node: EnrollFace, ports: {source: arm, best_effort: "true", person: "{${slot}_name}"}}      # the face from the arm camera, tilted up at the guest (the base camera is too low); a bonus, never fails the task
                       - {node: ArmPark, ports: {rate: "0.08"}}
                   - group: Sequence
                     steps:
@@ -1032,6 +1029,7 @@ macros:
           - {node: AlwaysSuccess}
       - {node: Speak, ports: {text: "Hi ${host}, I'd like you to meet {person}. {pron} likes to drink {detail}.", person: "{${slot}_name}", pron: "{${slot}_pron}", detail: "{${slot}_drink}"}}
       - {node: Speak, ports: {text: "Everyone, this is {person}.", person: "{${slot}_name}"}}
+      - {macro: tell_look, args: {slot: "${slot}"}}      # what the arm camera / vision model saw (glasses, shirt, hair, accessories); silent when nothing was certain
       - {macro: look_at_guest, args: {slot: "${slot}"}}
       - group: Fallback          # now the host is the one introduced: point at them (found by their enrolled face, else the nearest person)
         steps:
