@@ -113,6 +113,7 @@ case $mode in
 esac
 
 [ -n "$RVIZ" ] && add rviz "rviz2 -d $repo/tools/rviz/edu_view.rviz"     # map + costmaps + scan + every camera (tools/rviz/edu_view.rviz)
+[ -n "$RVIZ" ] && case $task in edu_luggage|help_me_carry) add followview "python3 $repo/tools/follow_view.py"; add followrqt "ros2 run rqt_image_view rqt_image_view /follow/view" ;; esac     # who it follows: the followed person boxed green
 for n in "${NOTES[@]:-}"; do [ -n "$n" ] && echo "NOTE: $n"; done
 for i in "${!NAMES[@]}"; do printf '%-9s %s\n' "${NAMES[$i]}" "${CMDS[$i]}"; done
 [ -n "$LIST" ] && exit 0
