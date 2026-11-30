@@ -523,7 +523,10 @@ macros:
               - {node: Speak, ports: {text: "Sorry, could you say your favourite drink again?"}}
               - {node: AlwaysFailure}
       - {node: Speak, ports: {text: "Got it, {detail}. Good choice!", detail: "{${slot}_drink}"}}
-      - {node: EnrollFace, ports: {person: "{${slot}_name}"}}
+      - group: Fallback          # remembering the face is a bonus: no face in view must not end the whole task (it did, before the arm even looked at the guest)
+        steps:
+          - {node: EnrollFace, ports: {person: "{${slot}_name}"}}
+          - {node: AlwaysSuccess}
 
 
   register_person:
