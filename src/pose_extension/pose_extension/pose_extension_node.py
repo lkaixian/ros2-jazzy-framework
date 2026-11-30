@@ -145,9 +145,9 @@ class PoseExtension(ExtensionExecutor):
                 for tid, h in self.hist.items()
                 if (want is None or tid == want) and h and now - h[-1][0] <= max_age]
 
-    def _fresh(self, kind):
+    def _fresh(self, kind, max_age=None):
         t, m = self.last.get(kind, (0.0, None))
-        return m if m is not None and time.monotonic() - t <= self.get_parameter('max_age_sec').value else None
+        return m if m is not None and time.monotonic() - t <= (max_age or self.get_parameter('max_age_sec').value) else None
 
     def _count_people(self, ports, ctl):
         mc = port_float(ports, 'min_conf', 0.5, lo=0.0, hi=1.0)
@@ -220,7 +220,7 @@ class PoseExtension(ExtensionExecutor):
         """DescribeAttributes source=arm: the fast, server-free description (tens of ms): the biggest face the arm camera sees (face_recognition publishes faces_arm), its head cropped
         from the upright arm picture and run through the face-parsing model (see attributes.py). A face narrower than min_face_px, or any attribute not certain, is left out."""
         from yolo11_common.base_node import image_to_bgr
-        img, faces = self._fresh('arm_image'), self._fresh('arm_faces')
+        img, faces = self._fresh('arm_image', 3.0), self._fresh('arm_faces', 3.0)      # the face detector shares the busy GPU and answers late (0.7 s was too strict: 'no recent ... face detections' in the live run); a standing guest does not move in 3 s
         if img is None or faces is None:
             return False, 'no recent arm-camera picture or face detections'
         big = [f for f in faces.faces if f.confidence >= 0.5 and f.x_max - f.x_min >= self.get_parameter('min_face_px').value]
