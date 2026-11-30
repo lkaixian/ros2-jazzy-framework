@@ -43,7 +43,7 @@ def generate_launch_description():
         'enable_arm': 'true',
         'enable_oak': 'true',               # the arm camera: ArmLook tilts the arm up and the VLM describes the guest from its picture
         'mode_gate': 'true',             # refuse to start the plan while robot/mode is not run_ok (e-stop reader silent, stop latched): a silent latch looked like a stalled Nav2
-        'max_runtime_sec': '600',
+        'max_runtime_sec': '1200',
         'start_phrase': 'start the task,start task',
         'start_spec': '{"goal":"edu reception task","steps":[{"macro":"hric_round","args":{}}]}',
     })

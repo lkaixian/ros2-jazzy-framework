@@ -34,4 +34,4 @@ def generate_launch_description():
         'enable_arm': 'false',
         'enable_oak': 'false',
         'persons_topic': 'persons_ranged',
-        'max_runtime_sec': '900'})
+        'max_runtime_sec': '1200'})

@@ -117,7 +117,7 @@ esac
 
 [ -n "$RVIZ" ] && add rviz "rviz2 -d $repo/tools/rviz/edu_view.rviz"     # map + costmaps + scan + every camera (tools/rviz/edu_view.rviz)
 [ -n "$RVIZ" ] && case $task in edu_luggage|help_me_carry) add followview "python3 $repo/tools/follow_view.py"; add followrqt "ros2 run rqt_image_view rqt_image_view /follow/view" ;; esac     # who it follows: the followed person boxed green
-[ -n "$RVIZ" ] && [ "$task" = edu_reception ] && { add seatview "python3 $repo/tools/seat_view.py"; add seatrqt "ros2 run rqt_image_view rqt_image_view /seats/view"; }     # which seats are free (green) / occupied (red)
+[ -n "$RVIZ" ] && [ "$task" = edu_reception ] && { add seatview "python3 $repo/tools/seat_view.py $HOST"; add seatrqt "ros2 run rqt_image_view rqt_image_view /seats/view"; add armview "python3 $repo/tools/arm_view.py"; add armrqt "ros2 run rqt_image_view rqt_image_view /arm/view"; }     # which seats are free (green) / occupied (red)
 for n in "${NOTES[@]:-}"; do [ -n "$n" ] && echo "NOTE: $n"; done
 for i in "${!NAMES[@]}"; do printf '%-9s %s\n' "${NAMES[$i]}" "${CMDS[$i]}"; done
 [ -n "$LIST" ] && exit 0

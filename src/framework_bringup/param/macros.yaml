@@ -8,6 +8,7 @@
 # orchestrator all honour it. Macros may still call any macro inside their own steps. Remove a name to hide it.
 whitelist:
   - say
+  - greet_guest
   - find_customer
   - goto_pose
   - pick_bag
@@ -965,6 +966,14 @@ macros:
     example_args: {slot: guest1}
     steps:
       - {macro: go_to_place, args: {place: door}}
+      - {macro: greet_guest, args: {slot: "${slot}"}}
+
+
+  greet_guest:
+    description: "A guest is at the door (the robot is already there): wait for them to step up, welcome them, ask name and favourite drink, tilt the arm camera up, describe them and remember the face. receive_guest = go to the door + this"
+    params: {slot: {default: guest1}}
+    example_args: {slot: guest1}
+    steps:
       - group: Fallback          # the door is open by default: the guest steps up to the robot (a person within 2.5 m). The doorbell detector is NOT used here: on the real robot it fired on
         retry: 180               # voices every 30-70 s (344-533 Hz "tones"), so a person in front is the only trigger; macro wait_for_doorbell still exists for a closed door
         steps:
@@ -1116,9 +1125,14 @@ macros:
       - {macro: guide_to, args: {place: "${living_place}"}}
       - {macro: introduce_new_guest, args: {slot: guest1, host: "${host}", host_drink: "${host_drink}", host_pron: "${host_pron}"}}
       - {macro: offer_seat, args: {host: "${host}"}}
-      - {macro: park_arm}
       - {node: Speak, ports: {text: "Everyone, I will go back to the door now to invite the next guest."}}
-      - {macro: receive_guest, args: {slot: guest2}}
+      - group: Parallel          # fold the arm WHILE driving back to the door: the park (15-30 s) no longer comes before the drive
+        success_count: 2
+        failure_count: 1
+        steps:
+          - {macro: park_arm}
+          - {macro: go_to_place, args: {place: door}}
+      - {macro: greet_guest, args: {slot: guest2}}
       - {macro: guide_to, args: {place: "${living_place}"}}
       - {macro: introduce_new_guest, args: {slot: guest2, host: "${host}", host_drink: "${host_drink}", host_pron: "${host_pron}"}}
       - {macro: introduce_pair, args: {a: guest1, b: guest2}}
