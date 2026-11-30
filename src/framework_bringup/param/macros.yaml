@@ -1004,7 +1004,7 @@ macros:
                         steps:
                           - group: Sequence
                             steps:
-                              - {node: DescribeWithVLM, ports: {source: arm, out_text: "{${slot}_look}", out_gender: "{${slot}_gender}", out_pronoun: "{${slot}_pron}", out_age: "{${slot}_age}"}}
+                              - {node: DescribeWithVLM, ports: {source: arm, looks: "1", out_text: "{${slot}_look}", out_gender: "{${slot}_gender}", out_pronoun: "{${slot}_pron}", out_age: "{${slot}_age}"}}
                               - {node: EnrollFace, ports: {source: arm, best_effort: "true", person: "{${slot}_name}"}}      # the face from the arm camera, tilted up at the guest (the base camera is too low)
                           - group: Sequence
                             steps:
