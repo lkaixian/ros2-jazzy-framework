@@ -479,6 +479,9 @@ class PoseExtension(ExtensionExecutor):
 
     def _find_seat(self, ports, ctl):
         mc = port_float(ports, 'min_conf', 0.4, lo=0.0, hi=1.0)
+        end = time.monotonic() + 2.0      # the detector can stall for a moment while the GPU is busy with the vision model: wait a little before saying nothing is seen
+        while self._fresh('objects') is None and time.monotonic() < end and not ctl.cancelled:
+            ctl.sleep(0.1)
         objs, pers = self._fresh('objects'), self._fresh('persons')
         if objs is None:
             return False, 'no recent object detections'
