@@ -77,13 +77,13 @@ def _depth_scan(context, cfg):
 
 
 def _depth_as_scan(context, cfg):
-    """/scan from the front depth camera (87 degrees, 0.3-4 m, level at the lens height) instead of the 360 degree lidar. shortcut: a narrow view, blind to the sides,
+    """/scan from the front depth camera (87 degrees, 0.3-8 m, level at the lens height) instead of the 360 degree lidar. shortcut: a narrow view, blind to the sides,
     behind and below the lens: localisation is weaker, backing up and turning in place are blind. Upgrade: a working lidar."""
     rs = load_yaml(param_path(context, 'realsense.yaml'))
     cam = f"/{rs.get('camera_namespace', 'camera')}/{rs.get('camera_name', 'camera')}"
     return [LogInfo(msg='[sensors] DEPTH_LIDAR=1: /scan comes from the RealSense depth image (front 87 degrees only), the lidar is NOT started'),
             Node(package='depthimage_to_laserscan', executable='depthimage_to_laserscan_node', name='depthimage_to_laserscan', output='screen',
-                 parameters=[{'scan_height': 40, 'range_min': 0.3, 'range_max': 4.0, 'output_frame': cfg['depth_scan']['output_frame']}],
+                 parameters=[{'scan_height': 40, 'range_min': 0.3, 'range_max': 8.0, 'output_frame': cfg['depth_scan']['output_frame']}],
                  remappings=[('depth', f'{cam}/depth/image_rect_raw'), ('depth_camera_info', f'{cam}/depth/camera_info'), ('scan', '/scan')])]
 
 
