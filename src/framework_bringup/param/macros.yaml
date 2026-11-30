@@ -891,8 +891,8 @@ macros:
               - {node: FindFreeSeat, ports: {out_place: "{seat_where}", out_radians: "{seat_rad}"}}
           - group: Sequence
             steps:
-              - {node: Speak, ports: {text: "Sorry, I can't see a free seat right now."}}
-              - {node: AlwaysFailure}
+              - {node: Speak, ports: {text: "Sorry, I can't see a free seat right now. Please take any free seat."}}
+              - {node: AlwaysSuccess}          # not a failure: the task goes on (it ended the whole task here, after a guest was already introduced)
       - group: Fallback          # go up to the free seat and point straight at it (the rules say it must be pointed at); if it cannot be reached, point from here
         steps:
           - group: Sequence
@@ -913,7 +913,7 @@ macros:
                       - {node: RotateBy, ports: {radians: "{seat_res}"}}
                   - {node: RotateBy, ports: {radians: "{seat_rad}"}}
                   - {node: AlwaysSuccess}
-              - {node: Speak, ports: {text: "Please take a seat. The {person} is free.", person: "{seat_where}"}}
+              - {node: Speak, ports: {text: "Please take a seat. The {person} is free.", person: "{seat_where}", skip_if_unknown: "true"}}
       - group: Fallback          # make sure the guest really sits (the caller parks the arm only after this: 15 s, one more request, 15 s, then on regardless)
         steps:
           - {node: WaitForSit, ports: {timeout_ms: "15000"}}
