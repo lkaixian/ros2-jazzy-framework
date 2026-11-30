@@ -108,8 +108,9 @@ case $mode in
     case " $ARM_TASKS " in *" $task "*) NOTES+=("this task uses the arm: start tools/arm/arm_up.sh (and tools/arm/arm_eye.sh) first; the arm still only moves when live: true") ;; esac
     base
     case " $ARM_DRIVER_TASKS " in *" $task "*)
+      if [ "${NO_ARM:-0}" = 1 ]; then echo "NO_ARM=1: the arm driver is NOT started (arm steps fail at once and the plans skip them)" >&2; continue_without_arm=1; fi
       NOTES+=("the arm driver starts with this task (tools/arm/arm_up.sh): Ctrl+C parks the arm first, which can take up to 2 minutes: do not unplug or cut the 12 V until 'stopped'; the arm still only moves when live: true")
-      add arm_up "tools/arm/arm_up.sh" ;; esac
+      [ -z "${continue_without_arm:-}" ] && add arm_up "tools/arm/arm_up.sh" ;; esac
     add "$task" "ros2 launch framework_bringup $task.launch.py dry_run:=$([ -n "$MOVE" ] && echo false || echo true)$LAUNCH_ARGS" ;;
   *) sed -n 2,12p "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
