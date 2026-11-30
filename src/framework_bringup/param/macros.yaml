@@ -724,6 +724,7 @@ macros:
     params: {distance: {default: "1.0"}}
     example_args: {distance: "1.0"}
     steps:
+      - {node: RememberPose, ports: {out_x: "{home_px}", out_y: "{home_py}", out_yaw: "{home_pyaw}"}}      # where the robot stands now = the way back, whatever places.yaml says
       - {macro: say, args: {text: "Okay, let's get started. Which bag would you like me to carry? Please point at it."}}
       - group: Fallback          # wait up to 15 s for a pointing arm that lines up with a bag, then carry on either way
         steps:
@@ -746,12 +747,12 @@ macros:
               - {node: WaitForPhrase, ports: {words: "ready,done,take it", timeout_ms: "30000"}}
               - {node: CloseGripper}
           - {node: AlwaysSuccess}
-      - {node: Speak, ports: {text: "I'm ready whenever you are. Just say follow me."}}
+      - {node: Speak, ports: {text: "I will start following you once you say follow me, and I will stop once you say stop following."}}
       - group: Fallback          # only "follow me" starts the follow; after a minute and a half it starts anyway rather than stand there
         steps:
           - {node: WaitForPhrase, ports: {words: "follow me,follow me please,please follow me", timeout_ms: "90000"}}
           - {node: AlwaysSuccess}
-      - {macro: follow_until_told, args: {distance: "${distance}", words: "stop,we are here,we have arrived,this is the car"}}
+      - {macro: follow_until_told, args: {distance: "${distance}", words: "stop following,stop follow,stop,we are here,we have arrived,this is the car"}}
       - group: Fallback          # give the bag back only after the operator has taken hold of it (they say thank you): letting go earlier is a drop
         steps:
           - group: Sequence
@@ -768,8 +769,10 @@ macros:
               - {node: RetraceTrail, ports: {speed: "0.2"}}
               - group: Fallback
                 steps:
+                  - {node: NavigateToPose, ports: {x: "{home_px}", y: "{home_py}", yaw: "{home_pyaw}"}}
                   - {macro: return_home}
                   - {node: AlwaysSuccess}
+          - {node: NavigateToPose, ports: {x: "{home_px}", y: "{home_py}", yaw: "{home_pyaw}"}}
           - {macro: return_home}
           - {node: AlwaysSuccess}
 
@@ -1074,7 +1077,7 @@ macros:
     params: {distance: {default: "1.0"}, words: {default: "stop,we are here,we have arrived"}}
     example_args: {distance: "1.0"}
     steps:
-      - {macro: say, args: {text: "Okay, I'll follow you. Say stop when we get there."}}
+      - {macro: say, args: {text: "Okay, I'll follow you. Say stop following when we get there."}}
       - group: Sequence
         retry: 3
         steps:
