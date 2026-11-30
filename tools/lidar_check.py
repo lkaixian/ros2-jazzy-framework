@@ -64,7 +64,7 @@ def main():
     n = s.in_waiting
     s.write(b'\xA5\x25')
     ask(s, b'\xF0', 0, 0.1, b'\x00\x00')       # motor off
-    print(f'{"OK " if n > 2000 else "FAIL"} scan data: {n} bytes in 1 s (a spinning lidar gives 4000 or more: A1 about 9000, A2M8 about 4000)')
+    print(f'{"OK " if n > 2000 else "FAIL"} scan data: {n} bytes in 1 s (a spinning lidar gives over 2000: A1 about 9000, A2M8 about 4000)')
     s.close()
     return 0 if n > 2000 and status in (0, 1) else 1
 
