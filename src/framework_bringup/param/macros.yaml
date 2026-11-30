@@ -1000,7 +1000,7 @@ macros:
                   - group: Sequence
                     steps:
                       - group: Fallback          # scan until the face is described: no face / unreadable -> ask the guest to step back and look again
-                        retry: 5
+                        retry: 3
                         steps:
                           - group: Sequence
                             steps:
