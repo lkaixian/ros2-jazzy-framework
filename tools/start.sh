@@ -21,10 +21,10 @@ mode=${1:-}
 [ $# -gt 0 ] && shift
 task=""
 if [ "$mode" = task ]; then task=${1:-}; [ $# -gt 0 ] && shift; fi
-LIST="" MOVE="" OAK="" RVIZ="" MAP="" POSE="" HOST="" DRINK="" PRON="he" PASS=()
+LIST="" MOVE="" OAK="" RVIZ="" DEPTHLIDAR="" MAP="" POSE="" HOST="" DRINK="" PRON="he" PASS=()
 while [ $# -gt 0 ]; do
   case $1 in
-    --list) LIST=1 ;; --move) MOVE=1 ;; --oak) OAK=1 ;; --rviz) RVIZ=1 ;;
+    --list) LIST=1 ;; --move) MOVE=1 ;; --depth-lidar) DEPTHLIDAR=1 ;; --oak) OAK=1 ;; --rviz) RVIZ=1 ;;
     --map|--pose|--host|--drink|--pron)
       [ $# -ge 2 ] || { echo "$1 needs a value" >&2; exit 2; }
       case $1 in --map) MAP=$2 ;; --pose) POSE=$2 ;; --host) HOST=$2 ;; --drink) DRINK=$2 ;; --pron) PRON=$2 ;; esac
@@ -48,7 +48,11 @@ if { [ "$mode" = base ] || [ "$mode" = task ]; } && [ -z "$LIST" ] && pgrep -f '
 fi
 
 # a lidar that does not answer shows up minutes later as "operation time out" and a robot that cannot localise: ask it now (LIDAR_CHECK=0 skips)
-if [ "$mode" = task ] && [ -n "$MOVE" ] && [ -z "$LIST" ] && [ "${LIDAR_CHECK:-1}" != 0 ]; then
+if [ -n "$DEPTHLIDAR" ]; then   # TEMPORARY: lidar dead, the front depth camera is /scan (narrow view: spotter beside the robot, slow)
+  export DEPTH_LIDAR=1
+  echo "DEPTH_LIDAR=1: no lidar; /scan comes from the RealSense depth image (front 87 degrees). Weaker localisation, blind sides and back." >&2
+fi
+if [ "$mode" = task ] && [ -n "$MOVE" ] && [ -z "$LIST" ] && [ -z "$DEPTHLIDAR" ] && [ "${LIDAR_CHECK:-1}" != 0 ]; then
   python3 "$here/lidar_check.py" >/tmp/robot_start_lidar_check.txt 2>&1 || { cat /tmp/robot_start_lidar_check.txt >&2; echo "the lidar check failed (LIDAR_CHECK=0 starts anyway)." >&2; exit 1; }
 fi
 

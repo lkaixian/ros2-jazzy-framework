@@ -38,7 +38,8 @@ class NavExtension(ExtensionExecutor):
         for k, v in {'nav2_action': 'navigate_to_pose', 'base_frame': 'base',
                      'global_frame': 'map', 'places_file': '', 'map_dir': '~/maps',
                      'default_timeout_sec': 180.0, 'tf_timeout_sec': 0.5,
-                     'initial_pose_topic': 'initialpose', 'scan_topic': 'scan_filtered', 'scan_max_age_sec': 1.0, 'scan_yaw_offset': 3.1416,
+                     'initial_pose_topic': 'initialpose', 'scan_topic': 'scan_filtered', 'scan_max_age_sec': 1.0, 'scan_yaw_offset': 0.0 if os.environ.get('DEPTH_LIDAR') == '1' else 3.1416,   # DEPTH_LIDAR=1: the scan is the forward depth camera
+                     
                      'saver_service': 'map_saver/save_map',
                      'clear_local_service': 'local_costmap/clear_entirely_local_costmap',
                      'clear_global_service': 'global_costmap/clear_entirely_global_costmap'
