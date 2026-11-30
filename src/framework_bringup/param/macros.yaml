@@ -523,10 +523,7 @@ macros:
               - {node: Speak, ports: {text: "Sorry, could you say your favourite drink again?"}}
               - {node: AlwaysFailure}
       - {node: Speak, ports: {text: "Got it, {detail}. Good choice!", detail: "{${slot}_drink}"}}
-      - group: Fallback          # remembering the face is a bonus: no face in view must not end the whole task (it did, before the arm even looked at the guest)
-        steps:
-          - {node: EnrollFace, ports: {person: "{${slot}_name}"}}
-          - {node: AlwaysSuccess}
+      # the face is remembered later from the arm camera tilted up at the guest (receive_guest): the base camera is too low to see it
 
 
   register_person:
@@ -999,6 +996,10 @@ macros:
                   - group: Sequence
                     steps:
                       - {node: DescribeWithVLM, ports: {source: arm, out_text: "{${slot}_look}", out_gender: "{${slot}_gender}", out_pronoun: "{${slot}_pron}", out_age: "{${slot}_age}"}}
+                      - group: Fallback          # the face is remembered from the arm camera, tilted up at the guest (the base camera is too low to see it); a bonus, never fails the task
+                        steps:
+                          - {node: EnrollFace, ports: {source: arm, person: "{${slot}_name}"}}
+                          - {node: AlwaysSuccess}
                       - {node: ArmPark, ports: {rate: "0.08"}}
                   - group: Sequence
                     steps:

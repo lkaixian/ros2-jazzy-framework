@@ -22,29 +22,60 @@ class FaceRecognitionNode(Yolo11Node):
         self.declare_parameter('threshold', 0.6)
         self.declare_parameter('publish_embedding', True)    # BT ExtractFaceFeature needs it
         self.declare_parameter('enroll_max_age_sec', 2.0)
+        self.declare_parameter('arm_image_topic', '')        # the arm camera (OAK, mounted upside down): face/enroll_arm uses it while the arm is tilted up at the guest
+        self.declare_parameter('arm_image_rotate', 180)
+        self.declare_parameter('arm_rate_hz', 3.0)
         from ultralytics import YOLO
         self.embedder = YOLO(self.get_parameter('embed_model').value)
         self.gallery = Gallery(self.get_parameter('gallery_dir').value)
         self.threshold = self.get_parameter('threshold').value
         self.pub_emb = self.get_parameter('publish_embedding').value
         self.last = None          # (monotonic time, embedding) of the largest face
+        self.last_arm, self._arm_t = None, 0.0     # the same from the arm camera
         self.pub = self.create_publisher(FaceArray, 'faces', 10)
         self.create_service(Enroll, 'face/enroll', self._on_enroll)
+        self.create_service(Enroll, 'face/enroll_arm', lambda req, res: self._on_enroll(req, res, arm=True))
+        if self.get_parameter('arm_image_topic').value:
+            from rclpy.qos import qos_profile_sensor_data
+            from sensor_msgs.msg import Image
+            self.create_subscription(Image, self.get_parameter('arm_image_topic').value, self._on_arm_image, qos_profile_sensor_data)
         self.get_logger().info(f'Gallery: {len(self.gallery.names)} identities')
 
     def embed(self, crop):
         return self.embedder.embed(crop, verbose=False)[0].cpu().numpy()
 
-    def _on_enroll(self, req, res):
+    def _on_arm_image(self, msg):
+        """Largest face of the arm camera (turned upright), at most arm_rate_hz: only to enroll from it."""
+        now = time.monotonic()
+        if now - self._arm_t < 1.0 / self.get_parameter('arm_rate_hz').value:
+            return
+        self._arm_t = now
+        from yolo11_common.base_node import image_to_bgr, rotate_frame
+        try:
+            frame = rotate_frame(image_to_bgr(msg), self.get_parameter('arm_image_rotate').value)
+        except ValueError as e:
+            self.get_logger().warn(str(e), throttle_duration_sec=5.0)
+            return
+        boxes = self.model.predict(frame, conf=self.conf, device=self.device, verbose=False)[0].boxes
+        best = max(boxes, key=lambda b: float((b.xyxy[0][2] - b.xyxy[0][0]) * (b.xyxy[0][3] - b.xyxy[0][1])), default=None)
+        if best is None:
+            return
+        x1, y1, x2, y2 = (int(v) for v in best.xyxy[0])
+        crop = frame[max(0, y1):y2, max(0, x1):x2]
+        if crop.size:
+            self.last_arm = (now, self.embed(crop))
+
+    def _on_enroll(self, req, res, arm=False):
         if not valid_name(req.name):
             res.ok, res.message = False, 'invalid name: use 1-40 of A-Z a-z 0-9 _ - (not "unknown")'
             return res
-        if self.last is None or (time.monotonic() - self.last[0]
-                                 > self.get_parameter('enroll_max_age_sec').value):
-            res.ok, res.message = False, 'no face seen in the last frames'
+        last = self.last_arm if arm else self.last
+        if last is None or (time.monotonic() - last[0]
+                            > self.get_parameter('enroll_max_age_sec').value):
+            res.ok, res.message = False, 'no face seen in the last frames' + (' of the arm camera' if arm else '')
             return res
         try:
-            self.gallery.add(req.name, self.last[1])
+            self.gallery.add(req.name, last[1])
         except (ValueError, OSError) as e:
             res.ok, res.message = False, str(e)
             return res

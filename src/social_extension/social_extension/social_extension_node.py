@@ -37,7 +37,7 @@ class SocialExtension(ExtensionExecutor):
     def __init__(self):
         super().__init__('social_extension')
         for k, v in {'speak_service': 'tts/speak', 'stop_service': 'tts/stop',
-                     'enroll_service': 'face/enroll', 'speak_timeout_sec': 30.0,
+                     'enroll_service': 'face/enroll', 'enroll_arm_service': 'face/enroll_arm', 'speak_timeout_sec': 30.0,
                      'enroll_timeout_sec': 10.0, 'transcript_topic': 'stt/transcript', 'events_topic': 'audio/events',
                      'vocab_file': ''}.items():
             self.declare_parameter(k, v)
@@ -46,6 +46,7 @@ class SocialExtension(ExtensionExecutor):
         self.speak = self.create_client(Speak, p('speak_service'))
         self.stop = self.create_client(Trigger, p('stop_service'))
         self.enroll = self.create_client(Enroll, p('enroll_service'))
+        self.enroll_arm = self.create_client(Enroll, p('enroll_arm_service'))      # EnrollFace source=arm: the arm camera, while the arm is tilted up at the guest
         self.handlers = {'Speak': self._speak, 'EnrollFace': self._enroll, 'ExtractOrder': self._extract_order, 'IsSet': self._is_set, 'AppendText': self._append, 'IsEmpty': self._is_empty,
                          'WaitForTranscript': self._listen, 'ExtractAnswer': self._extract,
                          'DetectSound': self._detect_sound, 'WaitForPhrase': self._wait_phrase}
@@ -174,7 +175,10 @@ class SocialExtension(ExtensionExecutor):
         name = port_str(ports, 'person')
         if not valid_name(name):
             return False, f'invalid name {name!r}'
-        res, err = call_service(self.enroll, Enroll.Request(name=name), ctl,
+        source = port_str(ports, 'source', 'base')
+        if source not in ('base', 'arm'):
+            return False, "source must be 'base' or 'arm'"
+        res, err = call_service(self.enroll_arm if source == 'arm' else self.enroll, Enroll.Request(name=name), ctl,
                                 self.get_parameter('enroll_timeout_sec').value)
         if res is None:
             return False, err
