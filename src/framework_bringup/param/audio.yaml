@@ -63,7 +63,7 @@ tts_node:
     max_queue: 16
     kokoro_model: ""
     kokoro_voices: ""
-    kokoro_speed: 1.0
+    kokoro_speed: 1.15
     kokoro_lang: en-us
 
 plan_announcer_node:

@@ -918,11 +918,11 @@ macros:
               - {node: Speak, ports: {text: "Please take a seat. The {person} is free.", person: "{seat_where}", skip_if_unknown: "true"}}
       - group: Fallback          # make sure the guest really sits (the caller parks the arm only after this: 15 s, one more request, 15 s, then on regardless)
         steps:
-          - {node: WaitForSit, ports: {timeout_ms: "15000"}}
+          - {node: WaitForSit, ports: {timeout_ms: "10000"}}
           - group: Sequence
             steps:
               - {node: Speak, ports: {text: "Please sit down on the free seat I am pointing at."}}
-              - {node: WaitForSit, ports: {timeout_ms: "15000"}}
+              - {node: WaitForSit, ports: {timeout_ms: "10000"}}
           - {node: AlwaysSuccess}
       - group: Fallback
         steps:
@@ -1002,11 +1002,11 @@ macros:
                   - group: Sequence
                     steps:
                       - group: Fallback          # scan until the face is described: no face / unreadable -> ask the guest to step back and look again
-                        retry: 3
+                        retry: 2
                         steps:
                           - group: Sequence
                             steps:
-                              - {node: DescribeWithVLM, ports: {source: arm, looks: "1", timeout_sec: "20", out_text: "{${slot}_look}", out_gender: "{${slot}_gender}", out_pronoun: "{${slot}_pron}", out_age: "{${slot}_age}"}}
+                              - {node: DescribeWithVLM, ports: {source: arm, looks: "1", timeout_sec: "8", out_text: "{${slot}_look}", out_gender: "{${slot}_gender}", out_pronoun: "{${slot}_pron}", out_age: "{${slot}_age}"}}
                               - {node: EnrollFace, ports: {source: arm, best_effort: "true", person: "{${slot}_name}"}}      # the face from the arm camera, tilted up at the guest (the base camera is too low)
                           - group: Sequence          # the vision model was too slow or saw nothing: the quick face-segmentation description from the same picture (glasses, hair colour, hat, earrings; tens of ms)
                             steps:
@@ -1017,10 +1017,10 @@ macros:
                               - {node: Speak, ports: {text: "I cannot see you clearly. Please stand a little bit behind and look at me."}}
                               - {node: ArmLook, ports: {search: "true"}}      # tilt on again now that the guest has moved
                               - {node: AlwaysFailure}
-                      - {node: ArmPark, ports: {rate: "0.08"}}
+                      - {node: ArmPark, ports: {rate: "0.14"}}
                   - group: Sequence
                     steps:
-                      - {node: ArmPark, ports: {rate: "0.08"}}
+                      - {node: ArmPark, ports: {rate: "0.14"}}
                       - {node: AlwaysFailure}
           - {node: DescribeWithVLM, ports: {out_text: "{${slot}_look}", out_gender: "{${slot}_gender}", out_pronoun: "{${slot}_pron}", out_age: "{${slot}_age}"}}
           - {node: EstimateGender, ports: {out_value: "{${slot}_gender}", out_pronoun: "{${slot}_pron}", out_age: "{${slot}_age}"}}
@@ -1064,7 +1064,7 @@ macros:
     steps:
       - group: Fallback
         steps:
-          - {node: ArmPark, ports: {rate: "0.08"}}
+          - {node: ArmPark, ports: {rate: "0.14"}}
           - {node: AlwaysSuccess}
 
 
