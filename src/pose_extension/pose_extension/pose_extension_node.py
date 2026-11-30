@@ -23,7 +23,7 @@ from pose_extension import people, vlm
 from pose_extension.genderage import face_square, GenderAge, vote
 from pose_extension.hands import five_fingers, HandModel
 from pose_extension.stop import hand_raised, StopGate
-from pose_extension.people import BAGS, dominant_colour, free_spots, location_phrase, PeopleBook, pointed_object, unique_description
+from pose_extension.people import BAGS, dominant_colour, free_spots, prefer_near, location_phrase, PeopleBook, pointed_object, unique_description
 from pose_extension.categories import load_table, pick_next
 
 
@@ -526,6 +526,12 @@ class PoseExtension(ExtensionExecutor):
         spots = free_spots(seats, [(p.x_min, p.y_min, p.x_max, p.y_max) for p in (pers.persons if pers else [])], min_conf=mc)
         if not spots:
             return False, 'no free seat in view'
+        anchor, host = None, port_str(ports, 'host', '').strip()      # the host's box (seen in the last 3 s) is where the guest should sit next to
+        if host:
+            k = self.book.by_name(host)
+            if k is not None and k.box is not None and time.monotonic() - k.seen <= 3.0:
+                anchor = (k.box[0] + k.box[2]) / 2
+        spots = prefer_near(spots, anchor)
         label, cx, _, shared, _ = spots[0]
         w = max(1, objs.image_width)
         bearing = (cx - w / 2) / (w / 2)     # -1 left edge .. +1 right edge of the image: the free spot itself, not the middle of the couch

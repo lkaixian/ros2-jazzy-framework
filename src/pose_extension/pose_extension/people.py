@@ -286,3 +286,12 @@ def dominant_colour(bgr):
         if hh < top:
             return name
     return 'red'
+
+
+def prefer_near(spots, anchor_cx):
+    """free_spots() reordered: the seat nearest the anchor (the host's box centre, image x) first, the widest of equal distance first; unchanged when there is no anchor.
+    Guests are seated beside the host when they can be, and a stray empty chair across the room is the last choice."""
+    if anchor_cx is None:
+        return spots
+    return sorted(spots, key=lambda s: (round(abs(s[1] - anchor_cx) / 40.0), -s[2]))
+

@@ -877,18 +877,20 @@ macros:
 
   offer_seat:
     description: "Look for a free seat (chair, couch, bench), turning up to three quarter turns, drive up to it, point at it and tell the guest to sit there, then wait until the guest is seen sitting (asks once more; goes on after 30 s either way); fails if no seat is found"
+    params: {host: {default: nobody}}      # nobody = no host to sit next to (the validator refuses an empty port value)
+    example_args: {host: John}
     steps:
       - group: Fallback
         steps:
-          - {node: FindFreeSeat, ports: {out_place: "{seat_where}", out_radians: "{seat_rad}"}}
+          - {node: FindFreeSeat, ports: {host: "${host}", out_place: "{seat_where}", out_radians: "{seat_rad}"}}
           - group: Sequence
             steps:
               - {node: RotateBy, ports: {radians: "1.57"}}
-              - {node: FindFreeSeat, ports: {out_place: "{seat_where}", out_radians: "{seat_rad}"}}
+              - {node: FindFreeSeat, ports: {host: "${host}", out_place: "{seat_where}", out_radians: "{seat_rad}"}}
           - group: Sequence
             steps:
               - {node: RotateBy, ports: {radians: "1.57"}}
-              - {node: FindFreeSeat, ports: {out_place: "{seat_where}", out_radians: "{seat_rad}"}}
+              - {node: FindFreeSeat, ports: {host: "${host}", out_place: "{seat_where}", out_radians: "{seat_rad}"}}
           - group: Sequence
             steps:
               - {node: Speak, ports: {text: "Sorry, I can't see a free seat right now. Please take any free seat."}}
@@ -897,7 +899,7 @@ macros:
         steps:
           - group: Sequence
             steps:
-              - {node: ApproachDirection, ports: {radians: "{seat_rad}"}}
+              - {node: ApproachDirection, ports: {radians: "{seat_rad}", stop_m: "0.55"}}      # close enough that the pointing arm is clearly at THAT seat (0.9 m was too far to tell which one)
               - group: Fallback
                 steps:
                   - {node: ArmPoint, ports: {radians: "0"}}
@@ -1113,7 +1115,7 @@ macros:
       - {macro: receive_guest, args: {slot: guest1}}
       - {macro: guide_to, args: {place: "${living_place}"}}
       - {macro: introduce_new_guest, args: {slot: guest1, host: "${host}", host_drink: "${host_drink}", host_pron: "${host_pron}"}}
-      - {macro: offer_seat}
+      - {macro: offer_seat, args: {host: "${host}"}}
       - {macro: park_arm}
       - {node: Speak, ports: {text: "Everyone, I will go back to the door now to invite the next guest."}}
       - {macro: receive_guest, args: {slot: guest2}}
@@ -1121,7 +1123,7 @@ macros:
       - {macro: introduce_new_guest, args: {slot: guest2, host: "${host}", host_drink: "${host_drink}", host_pron: "${host_pron}"}}
       - {macro: introduce_pair, args: {a: guest1, b: guest2}}
       - {macro: describe_guest, args: {slot: guest1}}
-      - {macro: offer_seat}
+      - {macro: offer_seat, args: {host: "${host}"}}
       - {macro: park_arm}
       - {node: Speak, ports: {text: "That's everyone. Enjoy the party!"}}
 
