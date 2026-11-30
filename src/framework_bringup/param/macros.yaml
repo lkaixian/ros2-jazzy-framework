@@ -994,7 +994,7 @@ macros:
                 steps:
                   - {node: FollowTarget, ports: {timeout_ms: "2500"}}
                   - {node: AlwaysSuccess}
-              - {node: ArmLook}
+              - {node: ArmLook, ports: {search: "true"}}      # tilts on (up, high, mid) until the face detector sees a face
               - group: Fallback
                 steps:
                   - group: Sequence
@@ -1013,7 +1013,7 @@ macros:
                           - group: Sequence
                             steps:
                               - {node: Speak, ports: {text: "I cannot see you clearly. Please stand a little bit behind and look at me."}}
-                              - {node: Sleep, ports: {msec: "1500"}}
+                              - {node: ArmLook, ports: {search: "true"}}      # tilt on again now that the guest has moved
                               - {node: AlwaysFailure}
                       - {node: ArmPark, ports: {rate: "0.08"}}
                   - group: Sequence
