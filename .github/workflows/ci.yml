@@ -76,7 +76,7 @@ jobs:
           source /opt/ros/jazzy/setup.bash
           source kobuki_ws/install/setup.bash
           source install/setup.bash
-          python3 -m pytest -q -p no:cacheprovider tools/arm/test_arm_tool.py tools/camera/test_floor_plane.py
+          python3 -m pytest -q -p no:cacheprovider tools/arm/test_arm_tool.py tools/camera/test_floor_plane.py tools/test_bake_world.py
 
       - name: C++ tests
         run: |
