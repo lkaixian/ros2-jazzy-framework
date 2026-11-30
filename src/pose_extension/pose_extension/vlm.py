@@ -95,6 +95,9 @@ def sentence(a):
 
 def ask(url, bgr, timeout=20.0, prompt=PROMPT):
     """One look: the model's raw reply for a BGR image. Raises RuntimeError with a readable reason (no server, no vision, timeout)."""
+    h, w = bgr.shape[:2]
+    if max(h, w) > 640:          # image tokens, and so the time per look, grow with the picture; 640 px still shows glasses, hair and a shirt (a full 1280x720 frame took 10-14 s on the busy GPU)
+        bgr = cv2.resize(bgr, (int(w * 640 / max(h, w)), int(h * 640 / max(h, w))), interpolation=cv2.INTER_AREA)
     ok, buf = cv2.imencode('.jpg', bgr)
     if not ok:
         raise RuntimeError('cannot encode the image')

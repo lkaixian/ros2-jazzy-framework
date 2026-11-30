@@ -990,13 +990,27 @@ macros:
         steps:
           - group: Sequence      # first the arm camera tilted up at the guest (head height; needs a taught look_pose, else ArmLook refuses and nothing moves); the arm is parked whether or not the description worked
             steps:
+              - group: Fallback          # turn the base to face the guest first: the arm looks and points where the robot faces
+                steps:
+                  - {node: FollowTarget, ports: {timeout_ms: "2500"}}
+                  - {node: AlwaysSuccess}
               - {node: ArmLook}
               - group: Fallback
                 steps:
                   - group: Sequence
                     steps:
-                      - {node: DescribeWithVLM, ports: {source: arm, out_text: "{${slot}_look}", out_gender: "{${slot}_gender}", out_pronoun: "{${slot}_pron}", out_age: "{${slot}_age}"}}
-                      - {node: EnrollFace, ports: {source: arm, best_effort: "true", person: "{${slot}_name}"}}      # the face from the arm camera, tilted up at the guest (the base camera is too low); a bonus, never fails the task
+                      - group: Fallback          # scan until the face is described: no face / unreadable -> ask the guest to step back and look again
+                        retry: 5
+                        steps:
+                          - group: Sequence
+                            steps:
+                              - {node: DescribeWithVLM, ports: {source: arm, out_text: "{${slot}_look}", out_gender: "{${slot}_gender}", out_pronoun: "{${slot}_pron}", out_age: "{${slot}_age}"}}
+                              - {node: EnrollFace, ports: {source: arm, best_effort: "true", person: "{${slot}_name}"}}      # the face from the arm camera, tilted up at the guest (the base camera is too low)
+                          - group: Sequence
+                            steps:
+                              - {node: Speak, ports: {text: "I cannot see you clearly. Please stand a little bit behind and look at me."}}
+                              - {node: Sleep, ports: {msec: "1500"}}
+                              - {node: AlwaysFailure}
                       - {node: ArmPark, ports: {rate: "0.08"}}
                   - group: Sequence
                     steps:
