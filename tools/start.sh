@@ -57,6 +57,8 @@ if [ "$mode" = task ] && [ -n "$MOVE" ] && [ -z "$LIST" ] && [ -z "$DEPTHLIDAR" 
 fi
 
 case $task in edu_luggage|help_me_carry) export OBJECT_CONF=${OBJECT_CONF:-0.25} ;; esac     # the detector calls a black paper bag 'laptop' 0.32 / 'suitcase' 0.12: the default 0.4 never reports it (the bag labels are in luggage_round)
+world=$repo/models/yolov8x-worldv2-bag.pt   # COCO + 'black paper bag' (tools/bake_world.py): the bag scores 0.80 there (laptop 0.32 in yolo26s); used only when the file is there
+case $task in edu_luggage|help_me_carry) if [ -z "${OBJECT_WORLD_MODEL:-}" ] && [ -f "$world" ]; then export OBJECT_WORLD_MODEL=$world; fi ;; esac
 
 estop_port() {
   if [ -n "${ESTOP_PORT:-}" ]; then echo "$ESTOP_PORT"
