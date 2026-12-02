@@ -59,3 +59,45 @@ def test_other_person_near():
     ps = [NS(track_id=1, distance_m=1.0), NS(track_id=2, distance_m=3.0), NS(track_id=3, distance_m=0.0)]
     assert not other_person_near(ps, 1)                # only the followed one is close (2 too far, 3 unranged)
     assert other_person_near(ps, 2)
+
+
+def test_blocked_retrace_says_excuse_me_sidesteps_then_carries_on():
+    import math
+    from types import SimpleNamespace as N
+    from pid_extension.pid import PID
+    from pid_extension.pid_extension_node import PidExtension
+    P = dict(rate_hz=20.0, max_linear=0.3, avoid_turn=0.5, turn_clearance=0.3, slow_ramp=0.3, detour_after_sec=1.0, max_detours=3, blocked_give_up_sec=3.0)
+    st = {'t': 0.0, 'x': 0.0, 'y': 0.0, 'yaw': 0.0, 'cmds': [], 'excuse': 0}
+
+    class Guard:
+        def blocked(self, v):      # a box at (1.0, 0): in the way when closer than 0.45 m and within 35 degrees of the heading
+            dx, dy = 1.0 - st['x'], -st['y']
+            d = math.hypot(dx, dy)
+            return d if v > 0.0 and d < 0.45 and abs(math.atan2(math.sin(math.atan2(dy, dx) - st['yaw']), math.cos(math.atan2(dy, dx) - st['yaw']))) < 0.6 else None
+        def too_close(self, c): return None
+        def slow_factor(self, v, ramp=0.3): return 1.0
+        def freer_side(self): return 1
+
+    class Ctl:
+        cancelled = False
+        def sleep(self, dt):
+            st['t'] += dt
+            v, w = st['cmds'][-1]
+            st['x'] += v * math.cos(st['yaw']) * dt
+            st['y'] += v * math.sin(st['yaw']) * dt
+            st['yaw'] += w * dt
+
+    me = N(last_trail=[(2.0, 0.0), (1.5, 0.0), (1.0, 0.0), (0.5, 0.0), (0.0, 0.0)], guard=Guard(), depth_guard=None,
+           pids={'heading': PID(1.5, 0.0, 0.1, 0.6)}, get_parameter=lambda k: N(value=P[k]),
+           _pose=lambda: (st['x'], st['y'], st['yaw']), _cmd=lambda v, w: st['cmds'].append((v, w)), _stop=lambda: None,
+           _excuse=lambda now: st.__setitem__('excuse', st['excuse'] + 1), get_logger=lambda: N(info=lambda m: None))
+    me._near = lambda v: PidExtension._near(me, v)
+    me._side = lambda: PidExtension._side(me)
+    import time
+    real = time.monotonic
+    time.monotonic = lambda: st['t']
+    try:
+        ok, msg = PidExtension._retrace(me, {'speed': '0.2'}, Ctl())
+    finally:
+        time.monotonic = real
+    assert st['excuse'] >= 1 and ok is True, (ok, msg, st)
