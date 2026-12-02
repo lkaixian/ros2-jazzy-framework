@@ -71,7 +71,7 @@ class PoseExtension(ExtensionExecutor):
         super().__init__('pose_extension')
         for k, v in dict(persons_topic='persons', objects_topic='objects', window_sec=1.5, max_age_sec=0.7,
                          faces_topic='faces', image_topic='/camera/image_raw', face_parsing_model='',
-                         min_face_px=attributes.MIN_FACE_PX, candidates_topic='/arm_eye/objects', categories_file='', hfov_deg=69.0, genderage_model='', odom_topic='odom', vlm_url='http://127.0.0.1:8080', vlm_timeout_sec=120.0,
+                         min_face_px=attributes.MIN_FACE_PX, candidates_topic='/arm_eye/objects', categories_file='', hfov_deg=69.0, genderage_model='', odom_topic='odom', vlm_url='http://127.0.0.1:8080', vlm_timeout_sec=120.0, describe_features='', describe_max=0,
                          arm_image_topic='/arm_cam/rgb/image_raw', arm_image_rotate=180, vlm_warmup=True).items():
             self.declare_parameter(k, v)
         if self.get_parameter('vlm_warmup').value:      # the first image request to llama-server took 14 s (it prepares the vision encoder on first use): do it now, in the background, so the first real look is fast
@@ -407,7 +407,7 @@ class PoseExtension(ExtensionExecutor):
         top = kn.features().get('top') or a['top']              # the clothes colour from the detector when it has one
         a['top'] = top
         self.book.remember_at(((kn.box[0] + kn.box[2]) / 2, (kn.box[1] + kn.box[3]) / 2), hair=a['hair'], glasses='yes' if a['glasses'] == 'yes' else '')
-        text = vlm.sentence(a)
+        text = vlm.sentence(a, self._features(), self.get_parameter('describe_max').value)
         if not text:
             return False, 'nothing certain about this person'
         scene = {}
@@ -460,7 +460,7 @@ class PoseExtension(ExtensionExecutor):
             if k < looks_n - 1:
                 ctl.sleep(0.3)
         a = vlm.combine(results)
-        text = vlm.sentence(a) if a else ''
+        text = vlm.sentence(a, self._features(), self.get_parameter('describe_max').value) if a else ''
         if not text:
             return False, 'nothing certain about the person in the arm camera'
         return True, text, {'out_text': text, 'out_gender': a['gender'], 'out_pronoun': {'man': 'he', 'woman': 'she'}.get(a['gender'], ''), 'out_age': str(a['age'] or ''),
@@ -515,6 +515,9 @@ class PoseExtension(ExtensionExecutor):
         self._last_obj = o.label
         return True, f"{o.label} ({e['group']}) -> {e['nav']} / {e['put']}", {
             'out_label': o.label, 'out_nav': e['nav'], 'out_put': e['put'], 'out_group': e['group']}
+
+    def _features(self):
+        return [f.strip() for f in self.get_parameter('describe_features').value.split(',') if f.strip()]
 
     def _find_seat(self, ports, ctl):
         mc = port_float(ports, 'min_conf', 0.4, lo=0.0, hi=1.0)

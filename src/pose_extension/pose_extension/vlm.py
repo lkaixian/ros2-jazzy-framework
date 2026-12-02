@@ -78,8 +78,30 @@ def combine(looks, min_share=1.0):
     return out
 
 
-def sentence(a):
-    """'a man of about 25 wearing a black t-shirt, with short black hair and glasses' from a combine() result; '' when nothing certain."""
+FEATURES = ('gender', 'age', 'top', 'bottom', 'hair', 'glasses', 'accessories')      # what describe_features may name, in any order
+
+
+def chosen_sentence(a, features, limit=0):
+    """Only the named features, in that order, at most `limit` of them (0 = all): 'a woman, wearing a red shirt, with long black hair and glasses'. The
+    meeting's agreed list goes in param describe_features (pose_extension_node, extensions.yaml); a feature the model could not see is skipped, never guessed."""
+    phrase = {
+        'gender': a.get('gender') and 'a ' + a['gender'],
+        'age': a.get('age') and f"about {a['age']} years old",
+        'top': ' '.join(w for w in (a.get('top'), a.get('top_type')) if w) and 'wearing a ' + ' '.join(w for w in (a.get('top'), a.get('top_type')) if w),
+        'bottom': a.get('bottom') and f"{a['bottom']} trousers",
+        'hair': (a.get('hair') or a.get('hair_style') or a.get('hair_length')) and 'with ' + ' '.join(w for w in (a.get('hair_length'), a.get('hair_style'), a.get('hair'), 'hair') if w),
+        'glasses': {'yes': 'wearing glasses', 'no': 'not wearing glasses'}.get(a.get('glasses', '')),
+        'accessories': a.get('accessories') and 'with ' + a['accessories'],
+    }
+    parts = [phrase[f] for f in features if f in phrase and phrase[f]]
+    parts = parts[:limit] if limit else parts
+    return ', '.join(parts[:-1]) + (' and ' if len(parts) > 1 else '') + parts[-1] if parts else ''
+
+
+def sentence(a, features=None, limit=0):
+    """'a man of about 25 wearing a black t-shirt, with short black hair and glasses' from a combine() result; '' when nothing certain. features: only those, see chosen_sentence."""
+    if features:
+        return chosen_sentence(a, features, limit)
     who = ('a ' + a['gender'] if a.get('gender') else 'a person') + (f' of about {a["age"]}' if a.get('age') else '')
     wear = ' '.join(w for w in (a.get('top'), a.get('top_type')) if w)
     parts = [who + (f' wearing a {wear}' if wear else '')]

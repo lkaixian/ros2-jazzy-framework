@@ -190,3 +190,12 @@ def test_seat_memory_merges_the_same_seat_and_orders_by_host_then_turn():
     assert people.seat_order(mem, 0.0)[0][1] == 1.0
     assert people.seat_order(mem, 0.0, host_heading=-2.1)[0][1] == -2.0
     assert abs(people.turn_to(3.0, -3.0)) < 0.3 and people.abs_yaw(0.5, 320, 640, 69) == 0.5
+
+
+def test_only_the_agreed_features_are_said_in_that_order_and_unseen_ones_skipped():
+    from pose_extension import vlm
+    a = {'gender': 'woman', 'age': 30, 'top': 'red', 'top_type': 'shirt', 'bottom': 'black', 'hair': 'brown', 'hair_length': 'long', 'hair_style': '', 'glasses': 'yes', 'accessories': 'a hat'}
+    assert vlm.sentence(a, ['top', 'hair', 'glasses', 'accessories']) == 'wearing a red shirt, with long brown hair, wearing glasses and with a hat'
+    assert vlm.sentence(a, ['glasses', 'top'], limit=1) == 'wearing glasses'
+    assert vlm.sentence(dict(a, glasses='', accessories=''), ['glasses', 'accessories', 'bottom']) == 'black trousers'
+    assert vlm.sentence({}, ['top']) == ''

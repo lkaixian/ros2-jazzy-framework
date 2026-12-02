@@ -1030,7 +1030,7 @@ macros:
                           - {node: ArmLook, ports: {search: "true"}}      # tilts on (up, high, mid) until the face detector sees a face
                           - group: Fallback
                             steps:
-                              - {node: DescribeWithVLM, ports: {source: arm, looks: "1", timeout_sec: "8", out_text: "{${slot}_look}", out_gender: "{${slot}_gender}", out_pronoun: "{${slot}_pron}", out_age: "{${slot}_age}"}}
+                              - {node: DescribeWithVLM, ports: {source: arm, looks: "1", timeout_sec: "20", out_text: "{${slot}_look}", out_gender: "{${slot}_gender}", out_pronoun: "{${slot}_pron}", out_age: "{${slot}_age}"}}
                               - {node: DescribeAttributes, ports: {source: arm, out_text: "{${slot}_look}"}}      # the vision model was too slow: the quick face-segmentation description (glasses, hair colour, hat, earrings; tens of ms)
                               - {node: AlwaysSuccess}
                       - {node: AlwaysSuccess}
@@ -1043,7 +1043,7 @@ macros:
                       - {node: ArmLook, ports: {search: "true"}}
                       - group: Fallback
                         steps:
-                          - {node: DescribeWithVLM, ports: {source: arm, looks: "1", timeout_sec: "8", out_text: "{${slot}_look}", out_gender: "{${slot}_gender}", out_pronoun: "{${slot}_pron}", out_age: "{${slot}_age}"}}
+                          - {node: DescribeWithVLM, ports: {source: arm, looks: "1", timeout_sec: "12", out_text: "{${slot}_look}", out_gender: "{${slot}_gender}", out_pronoun: "{${slot}_pron}", out_age: "{${slot}_age}"}}
                           - {node: DescribeAttributes, ports: {source: arm, out_text: "{${slot}_look}"}}
                           - {node: AlwaysSuccess}
                       - {node: EnrollFace, ports: {source: arm, best_effort: "true", person: "{${slot}_name}"}}

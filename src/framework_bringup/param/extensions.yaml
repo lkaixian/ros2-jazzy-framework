@@ -96,6 +96,8 @@ pid_extension_node:
 
 pose_extension_node:
   ros__parameters:
+    describe_features: ''   # comma separated: the features the robot SAYS about a guest (vision-model description), in this order: gender, age, top, bottom, hair, glasses, accessories. '' = everything it saw. Set the meeting's agreed four, e.g. 'top,hair,glasses,accessories'
+    describe_max: 0         # at most this many are said (0 = all of the list)
     persons_topic: persons
     objects_topic: objects
     window_sec: 1.5
