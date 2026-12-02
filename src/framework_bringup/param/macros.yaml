@@ -9,6 +9,8 @@
 whitelist:
   - say
   - greet_guest
+  - scan_seats
+  - note_host
   - find_customer
   - goto_pose
   - pick_bag
@@ -884,6 +886,16 @@ macros:
       - group: Fallback
         steps:
           - {node: FindFreeSeat, ports: {host: "${host}", out_place: "{seat_where}", out_radians: "{seat_rad}"}}
+          - group: Sequence          # turn to remembered seat 0 (scan_seats), then look
+            steps:
+              - {node: NextSeat, ports: {rank: "0", out_radians: "{seat_turn}"}}
+              - {node: RotateBy, ports: {radians: "{seat_turn}"}}
+              - {node: FindFreeSeat, ports: {host: "${host}", out_place: "{seat_where}", out_radians: "{seat_rad}"}}
+          - group: Sequence          # turn to remembered seat 1 (scan_seats), then look
+            steps:
+              - {node: NextSeat, ports: {rank: "1", out_radians: "{seat_turn}"}}
+              - {node: RotateBy, ports: {radians: "{seat_turn}"}}
+              - {node: FindFreeSeat, ports: {host: "${host}", out_place: "{seat_where}", out_radians: "{seat_rad}"}}
           - group: Sequence
             steps:
               - {node: RotateBy, ports: {radians: "1.57"}}
@@ -1042,6 +1054,46 @@ macros:
           - {node: AlwaysSuccess}
 
 
+  scan_seats:
+    description: "Arrived in the room: turn a full circle in quarter turns and remember where every chair / couch / bench is (and the host), so the seat is found without searching later; never fails. host = the host's name"
+    params: {host: {default: nobody}}
+    example_args: {host: John}
+    steps:
+      - group: Fallback
+        steps:
+          - group: Sequence
+            steps:
+              - {node: RememberSeats, ports: {host: "${host}"}}
+              - {node: RotateBy, ports: {radians: "1.57"}}
+              - {node: RememberSeats, ports: {host: "${host}"}}
+              - {node: RotateBy, ports: {radians: "1.57"}}
+              - {node: RememberSeats, ports: {host: "${host}"}}
+              - {node: RotateBy, ports: {radians: "1.57"}}
+              - {node: RememberSeats, ports: {host: "${host}"}}
+          - {node: AlwaysSuccess}
+
+  note_host:
+    description: "Describe the host ONCE (glasses, hair, clothes) from the base camera and keep it as host_look, to tell each guest later without looking again; never fails; host = the host's name"
+    params: {host: {default: host}}
+    example_args: {host: John}
+    steps:
+      - group: Fallback
+        steps:
+          - group: Sequence
+            steps:
+              - group: Fallback          # turn to the host first (the face the gallery knows, else the nearest person)
+                steps:
+                  - group: Sequence
+                    steps:
+                      - {node: FindPerson, ports: {who: "${host}", out_track_id: "{host_id}"}}
+                      - {node: FollowTarget, ports: {track_id: "{host_id}", timeout_ms: "3000"}}
+                  - {node: AlwaysSuccess}
+              - group: Fallback
+                steps:
+                  - {node: DescribeWithVLM, ports: {timeout_sec: "10", out_text: "{host_look}"}}
+                  - {macro: note_look, args: {slot: host}}
+          - {node: AlwaysSuccess}
+
   introduce_new_guest:
     description: "A new guest has been led into the room: turn to the host and say 'Hi <host>, this is <guest>, he/she likes to drink <drink>' (he or she from the face), say hello to everyone else, then tell the guest who the host is and what the host likes to drink. slot = the guest slot; host, host_drink, host_pron (he / she) = the fixed host facts announced before the test"
     params: {slot: {default: guest1}, host: {default: host}, host_drink: {default: water}, host_pron: {default: he}}
@@ -1072,6 +1124,7 @@ macros:
           - {node: ArmPoint, ports: {who: nearest}}
           - {node: AlwaysSuccess}
       - {node: Speak, ports: {text: "And {person}, this is ${host}. {pron} likes to drink {detail}.", person: "{${slot}_name}", pron: "${host_pron}", detail: "${host_drink}"}}
+      - {node: Speak, ports: {text: "${host} is {detail}.", detail: "{host_look}", skip_if_unknown: "true"}}      # the host's stored look, to the guest
 
 
   park_arm:
@@ -1094,6 +1147,7 @@ macros:
           - {node: ArmPoint, ports: {who: "{${a}_name}"}}
           - {node: AlwaysSuccess}
       - {node: Speak, ports: {text: "Hi {person}, I'd like you to meet {detail}.", person: "{${b}_name}", detail: "{${a}_name}"}}
+      - {node: Speak, ports: {text: "Just so you know, {person} is {detail}.", person: "{${a}_name}", detail: "{${a}_look}", skip_if_unknown: "true"}}      # the stored look of the first guest, to the second
       - {node: Speak, ports: {text: "By the way, {person} likes to drink {detail}.", person: "{${a}_name}", detail: "{${a}_drink}"}}
       - {macro: look_at_guest, args: {slot: "${a}"}}
       - group: Fallback
@@ -1129,6 +1183,8 @@ macros:
       - {node: Speak, ports: {text: "Okay, I'm ready. I'll wait here at the door for our first guest."}}
       - {macro: receive_guest, args: {slot: guest1}}
       - {macro: guide_to, args: {place: "${living_place}"}}
+      - {macro: scan_seats, args: {host: "${host}"}}      # a full circle: where the seats are and where the host is, remembered
+      - {macro: note_host, args: {host: "${host}"}}      # the host described once, told to both guests
       - {macro: introduce_new_guest, args: {slot: guest1, host: "${host}", host_drink: "${host_drink}", host_pron: "${host_pron}"}}
       - {macro: offer_seat, args: {host: "${host}"}}
       - {node: Speak, ports: {text: "Everyone, I will go back to the door now to invite the next guest."}}

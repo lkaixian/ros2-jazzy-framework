@@ -1,4 +1,5 @@
 from types import SimpleNamespace as N
+from pose_extension import people
 
 from pose_extension.people import PeopleBook, location_phrase, pointed_object, posture, unique_description
 
@@ -179,3 +180,13 @@ def test_the_seat_nearest_the_host_comes_first_and_without_a_host_nothing_change
     spots = [('chair', 500, 120, False, None), ('chair', 200, 110, False, None), ('couch', 320, 200, True, None)]
     assert [s[1] for s in prefer_near(spots, 260)] == [320, 200, 500]       # equal distance: the wider seat first
     assert prefer_near(spots, None) == spots
+
+
+def test_seat_memory_merges_the_same_seat_and_orders_by_host_then_turn():
+    mem = []
+    for h in (1.0, 1.1, -2.0):
+        people.remember_seat(mem, 'chair', h)
+    assert [round(h, 1) for _, h in mem] == [1.0, -2.0]
+    assert people.seat_order(mem, 0.0)[0][1] == 1.0
+    assert people.seat_order(mem, 0.0, host_heading=-2.1)[0][1] == -2.0
+    assert abs(people.turn_to(3.0, -3.0)) < 0.3 and people.abs_yaw(0.5, 320, 640, 69) == 0.5

@@ -295,3 +295,28 @@ def prefer_near(spots, anchor_cx):
         return spots
     return sorted(spots, key=lambda s: (round(abs(s[1] - anchor_cx) / 40.0), -s[2]))
 
+
+
+def abs_yaw(yaw, cx, width, hfov_deg):
+    """World (odom) heading of image column cx: the robot's yaw plus the bearing of the column (left of the middle = turn left = +)."""
+    b = (cx - width / 2) / (width / 2)
+    return yaw - math.atan(b * math.tan(math.radians(hfov_deg) / 2.0))
+
+
+def turn_to(target, yaw):
+    """Shortest signed turn (+ = left) from heading yaw to heading target."""
+    return (target - yaw + math.pi) % (2 * math.pi) - math.pi
+
+
+def remember_seat(mem, label, heading, tol=0.35):
+    """Add a seat seen at this heading to mem [(label, heading)] unless that seat is already there (same label within tol rad). shortcut: a heading only,
+    no distance: it is a hint of where to turn, the live detector still decides what is free; upgrade to map poses when depth is wired in."""
+    if not any(l == label and abs(turn_to(heading, h)) < tol for l, h in mem):
+        mem.append((label, heading))
+    return mem
+
+
+def seat_order(mem, yaw, host_heading=None):
+    """Remembered seat headings, the ones nearest the host first (else the smallest turn first): [(label, heading)]."""
+    ref = yaw if host_heading is None else host_heading
+    return sorted(mem, key=lambda m: abs(turn_to(m[1], ref)))

@@ -23,7 +23,7 @@ from pose_extension import people, vlm
 from pose_extension.genderage import face_square, GenderAge, vote
 from pose_extension.hands import five_fingers, HandModel
 from pose_extension.stop import hand_raised, StopGate
-from pose_extension.people import BAGS, dominant_colour, free_spots, prefer_near, location_phrase, PeopleBook, pointed_object, unique_description
+from pose_extension.people import abs_yaw, BAGS, remember_seat, seat_order, turn_to, dominant_colour, free_spots, prefer_near, location_phrase, PeopleBook, pointed_object, unique_description
 from pose_extension.categories import load_table, pick_next
 
 
@@ -109,7 +109,9 @@ class PoseExtension(ExtensionExecutor):
                          'DescribePerson': self._describe, 'DescribeAttributes': self._attributes, 'NextObject': self._next_object,
                          'FindPerson': self._find_person, 'DescribeUnique': self._describe_unique, 'DescribeLocation': self._describe_location,
                          'PointedObject': self._pointed_object, 'EstimateGender': self._estimate_gender, 'WaitForStop': self._wait_stop,
-                         'DescribeWithVLM': self._describe_vlm, 'WaitForSit': self._wait_sit}
+                         'DescribeWithVLM': self._describe_vlm, 'WaitForSit': self._wait_sit,
+                         'RememberSeats': self._remember_seats, 'NextSeat': self._next_seat}
+        self.seat_mem, self.host_heading = [], None      # seats seen while looking around: [(label, heading in the odom frame)]
 
     def _on_persons(self, m):
         now = time.monotonic()
@@ -538,6 +540,34 @@ class PoseExtension(ExtensionExecutor):
         place = ('free part of the ' if shared else '') + seat_place(label, bearing)
         radians = -math.atan(bearing * math.tan(math.radians(self.get_parameter('hfov_deg').value) / 2.0))      # + = turn left, as RotateBy takes it
         return True, f'free {place}', {'out_label': label, 'out_bearing': f'{bearing:.2f}', 'out_place': place, 'out_radians': f'{radians:.2f}'}
+
+    def _remember_seats(self, ports, ctl):
+        """Look around: note where every chair / couch / bench in view is (its heading), and where the host is. Call it after each turn."""
+        if self.odom is None:
+            return False, 'no odometry'
+        objs = self._fresh('objects')
+        if objs is None:
+            return False, 'no recent object detections'
+        mc, w, hf = port_float(ports, 'min_conf', 0.4, lo=0.0, hi=1.0), max(1, objs.image_width), self.get_parameter('hfov_deg').value
+        for o in objs.objects:
+            if o.label in ('chair', 'couch', 'bench') and o.confidence >= mc:
+                remember_seat(self.seat_mem, o.label, abs_yaw(self.odom[2], (o.x_min + o.x_max) / 2, w, hf))
+        host = port_str(ports, 'host', '').strip()
+        k = self.book.by_name(host) if host else None
+        if k is not None and k.box is not None and time.monotonic() - k.seen <= 3.0:
+            self.host_heading = abs_yaw(self.odom[2], (k.box[0] + k.box[2]) / 2 * self._person_scale()[0], w, hf)
+        return True, f'{len(self.seat_mem)} seats remembered'
+
+    def _next_seat(self, ports, ctl):
+        """The turn (out_radians, + = left) to the rank-th remembered seat, the ones nearest the host first; fails when there are fewer."""
+        if self.odom is None or not self.seat_mem:
+            return False, 'no remembered seats'
+        order = seat_order(self.seat_mem, self.odom[2], self.host_heading)
+        r = int(port_float(ports, 'rank', 0, lo=0, hi=20))
+        if r >= len(order):
+            return False, f'only {len(order)} remembered seats'
+        label, heading = order[r]
+        return True, f'{label} {turn_to(heading, self.odom[2]):.2f} rad away', {'out_radians': f'{turn_to(heading, self.odom[2]):.2f}', 'out_label': label}
 
     def _get_pose(self, ports, ctl):
         mc = port_float(ports, 'min_conf', 0.5, lo=0.0, hi=1.0)
