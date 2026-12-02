@@ -11,6 +11,18 @@ battery_guard_node:            # halts the plan on a critically low Kobuki batte
     debounce_sec: 3.0
     repeat_sec: 5.0
 
+terrain_node:
+  ros__parameters:
+    depth_topic: /camera/camera/depth/image_rect_raw   # 16UC1 mm; must match realsense.yaml
+    info_topic: /camera/camera/depth/camera_info
+    rate_hz: 5.0
+    baseline_frames: 8      # the first frames, on flat floor, give the reference plane: start the robot on flat ground
+    min_height_m: 0.3
+    max_height_m: 1.5
+    step_m: 0.04            # a bump / cable / threshold higher than this ahead stops the forward motion (FIRST GUESS: measure on the real floor)
+    hole_m: 0.06            # a dip deeper than this
+    slope_deg: 4.0          # the floor tilted this much against the start: speed cap
+
 cmd_vel_mux_node:
   ros__parameters:
     inputs: [teleop/cmd_vel, odom_extension/cmd_vel, pid_extension/cmd_vel, nav2/cmd_vel]   # highest priority first; teleop = manual override (framework_bringup teleop)
@@ -27,6 +39,12 @@ cmd_vel_mux_node:
     cliff_topic: events/cliff
     bump_recovery_enabled: true   # bumper-only latch: back off bump_back_dist, turn away (side) or 90 deg (centre/both = wall); latch stays set. Unverified: backs up blind
     bump_back_dist: 0.10          # m, timed open loop at 0.1 m/s
+    bump_auto_reset: true         # after the back-off, bumpers released: clear the latch by itself (max bump_auto_max per bump_auto_window_sec, then a human); cliff and e-stop never
+    bump_auto_max: 2
+    bump_auto_window_sec: 60.0
+    terrain_topic: terrain/state  # floor check (terrain_node, depth camera): incline caps the speed, a step / hole ahead allows no forward motion; no messages = ignored
+    terrain_slope_speed: 0.15
+    terrain_stop_m: 1.0
     estop_topic: estop            # std_msgs/Bool from tools/estop/estop_node.py (ESP32 button). True/silent = stopped (fail-closed); empty = not watched
     estop_timeout_sec: 1.0
 

@@ -71,6 +71,7 @@ robot_mode_node:
     required: [executor, llm]   # init: these must be heard within init_timeout_sec (add scan on the real robot)
     init_timeout_sec: 60.0
     teleop_hold_sec: 1.0        # teleop/cmd_vel seen this recently = a human is driving
+    bump_grace_sec: 8.0         # a bumper latch halts the plan only after this long (the mux backs off and clears it by itself first); 0 = at once
     battery_clear_sec: 15.0     # battery critical clears after this long without a new critical report
     mission_budget_sec: 0.0     # >0: halt a task that runs longer than this (0 = no budget)
 

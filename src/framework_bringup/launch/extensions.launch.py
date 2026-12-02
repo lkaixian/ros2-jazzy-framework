@@ -16,6 +16,7 @@ def _nodes(context):
     n = lambda *a, **k: make_node(context, *a, **k)  # noqa: E731
     fwd = {'scan_yaw_offset': 0.0} if os.environ.get('DEPTH_LIDAR') == '1' else None      # TEMPORARY: /scan is the forward depth camera, not the rear lidar
     out = [n('bt_common', 'battery_guard_node', 'battery_guard_node', F),
+           n('bt_common', 'terrain_node', 'terrain_node', F),
            n('bt_common', 'cmd_vel_mux_node', 'cmd_vel_mux_node', F,
              {'cmd_vel_topic': 'output', 'cmd_vel_stamped': 'stamped',
               'max_linear': 'max_linear', 'max_angular': 'max_angular'})]
