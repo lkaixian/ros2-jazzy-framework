@@ -995,42 +995,48 @@ macros:
               - {node: BackUpForFace}
               - {node: Sleep, ports: {msec: "500"}}
           - {node: AlwaysSuccess}
-      - {macro: meet_guest, args: {slot: "${slot}"}}
       - {macro: note_look, args: {slot: "${slot}"}}      # first the plain description; the vision-language one below replaces it when it works
       - group: Fallback          # he / she / they and the age for the introduction and the description (from a vision-language model, else the face model; says they when unsure)
         steps:
-          - group: Sequence      # first the arm camera tilted up at the guest (head height; needs a taught look_pose, else ArmLook refuses and nothing moves); the arm is parked whether or not the description worked
+          - group: Sequence      # the arm camera tilted up at the guest (head height; needs a taught look_pose, else ArmLook refuses and nothing moves); the arm is parked whether or not the description worked
             steps:
-              - group: Fallback          # turn the base to face the guest first: the arm looks and points where the robot faces
-                steps:
-                  - {node: FollowTarget, ports: {timeout_ms: "2500"}}
-                  - {node: AlwaysSuccess}
-              - {node: ArmLook, ports: {search: "true"}}      # tilts on (up, high, mid) until the face detector sees a face
-              - group: Fallback
+              - group: Parallel          # the questions and the look happen AT THE SAME TIME: while the guest answers, the arm tilts up until it sees the face and the description is made
+                success_count: 2
+                failure_count: 1
                 steps:
                   - group: Sequence
                     steps:
-                      - group: Fallback          # scan until the face is described: no face / unreadable -> ask the guest to step back and look again
-                        retry: 2
+                      - {macro: meet_guest, args: {slot: "${slot}"}}
+                      - {node: AlwaysSuccess}
+                  - group: Fallback      # never fails (a failure would cut the questions short); no face yet is handled after the questions
+                    steps:
+                      - group: Sequence
                         steps:
-                          - group: Sequence
+                          - {node: ArmLook, ports: {search: "true"}}      # tilts on (up, high, mid) until the face detector sees a face
+                          - group: Fallback
                             steps:
                               - {node: DescribeWithVLM, ports: {source: arm, looks: "1", timeout_sec: "8", out_text: "{${slot}_look}", out_gender: "{${slot}_gender}", out_pronoun: "{${slot}_pron}", out_age: "{${slot}_age}"}}
-                              - {node: EnrollFace, ports: {source: arm, best_effort: "true", person: "{${slot}_name}"}}      # the face from the arm camera, tilted up at the guest (the base camera is too low)
-                          - group: Sequence          # the vision model was too slow or saw nothing: the quick face-segmentation description from the same picture (glasses, hair colour, hat, earrings; tens of ms)
-                            steps:
-                              - {node: DescribeAttributes, ports: {source: arm, out_text: "{${slot}_look}"}}
-                              - {node: EnrollFace, ports: {source: arm, best_effort: "true", person: "{${slot}_name}"}}
-                          - group: Sequence
-                            steps:
-                              - {node: Speak, ports: {text: "I cannot see you clearly. Please stand a little bit behind and look at me."}}
-                              - {node: ArmLook, ports: {search: "true"}}      # tilt on again now that the guest has moved
-                              - {node: AlwaysFailure}
-                      - {node: ArmPark, ports: {rate: "0.14"}}
+                              - {node: DescribeAttributes, ports: {source: arm, out_text: "{${slot}_look}"}}      # the vision model was too slow: the quick face-segmentation description (glasses, hair colour, hat, earrings; tens of ms)
+                              - {node: AlwaysSuccess}
+                      - {node: AlwaysSuccess}
+              - group: Fallback          # the name is known now: enrol the face from the arm camera; no face seen -> ask the guest to step back and look again, ONE retry, then carry on
+                steps:
+                  - {node: EnrollFace, ports: {source: arm, person: "{${slot}_name}"}}
                   - group: Sequence
                     steps:
-                      - {node: ArmPark, ports: {rate: "0.14"}}
-                      - {node: AlwaysFailure}
+                      - {node: Speak, ports: {text: "I cannot see you clearly. Please stand a little bit behind and look at me."}}
+                      - {node: ArmLook, ports: {search: "true"}}
+                      - group: Fallback
+                        steps:
+                          - {node: DescribeWithVLM, ports: {source: arm, looks: "1", timeout_sec: "8", out_text: "{${slot}_look}", out_gender: "{${slot}_gender}", out_pronoun: "{${slot}_pron}", out_age: "{${slot}_age}"}}
+                          - {node: DescribeAttributes, ports: {source: arm, out_text: "{${slot}_look}"}}
+                          - {node: AlwaysSuccess}
+                      - {node: EnrollFace, ports: {source: arm, best_effort: "true", person: "{${slot}_name}"}}
+              - {node: ArmPark, ports: {rate: "0.14"}}
+          - group: Sequence
+            steps:
+              - {node: ArmPark, ports: {rate: "0.14"}}
+              - {node: AlwaysFailure}
           - {node: DescribeWithVLM, ports: {out_text: "{${slot}_look}", out_gender: "{${slot}_gender}", out_pronoun: "{${slot}_pron}", out_age: "{${slot}_age}"}}
           - {node: EstimateGender, ports: {out_value: "{${slot}_gender}", out_pronoun: "{${slot}_pron}", out_age: "{${slot}_age}"}}
           - {node: AlwaysSuccess}
