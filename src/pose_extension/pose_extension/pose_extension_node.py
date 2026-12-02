@@ -576,7 +576,8 @@ class PoseExtension(ExtensionExecutor):
 
     def _waving(self, ports, ctl):
         mc = port_float(ports, 'min_conf', 0.5, lo=0.0, hi=1.0)
-        ok = any(gestures.waving(h, mc) for _, h in self._tracks(ports))
+        up = port_bool(ports, 'raised', False)      # a hand held up (not swinging) counts too: customers often just raise a hand
+        ok = any(gestures.waving(h, mc) or (up and gestures.hand_up_held(h, hand_raised, mc)) for _, h in self._tracks(ports))
         return ok, 'waving' if ok else 'not waving'
 
     def _pointing(self, ports, ctl):

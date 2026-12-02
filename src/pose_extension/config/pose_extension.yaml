@@ -1,7 +1,7 @@
 extension: pose_extension
 nodes:
   GetPersonPose: {category: Condition, required: [], optional: [track_id, min_conf], description: "A person with a usable pose skeleton is visible"}
-  IsPersonWaving: {category: Condition, required: [], optional: [track_id, min_conf], description: "A person is waving"}
+  IsPersonWaving: {category: Condition, required: [], optional: [raised, track_id, min_conf], description: "raised=true: a hand held up for about a second counts as well as a swinging one. A person is waving"}
   IsPersonPointing: {category: Condition, required: [], optional: [track_id, direction, min_conf], description: "A person is pointing (direction: left|right in image coordinates)"}
   CountPeople: {category: Condition, required: [], optional: [min_conf, colour, out_count], description: "Counts the people in view right now, only those wearing the top colour `colour` when given (black, white, grey, red, orange, yellow, green, cyan, blue, purple, pink); out_count receives the number (0 is a valid answer); fails only if the detector is silent"}
   DescribePerson: {category: Action, required: [], optional: [track_id, min_conf, out_text], description: "source=arm: describe the whole picture of the arm camera (after ArmLook) instead of a detected person. Describe the nearest person in view by the colour of their top (out_text = 'a person wearing a red top'); fails if nobody with a readable colour is in view"}

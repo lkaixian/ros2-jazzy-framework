@@ -1384,22 +1384,22 @@ macros:
     steps:
       - group: Fallback
         steps:
-          - {node: IsPersonWaving}
+          - {node: IsPersonWaving, ports: {raised: "true"}}
           - group: Sequence
             steps:
               - {node: RotateBy, ports: {radians: "1.57"}}
               - {node: Sleep, ports: {msec: "1200"}}
-              - {node: IsPersonWaving}
+              - {node: IsPersonWaving, ports: {raised: "true"}}
           - group: Sequence
             steps:
               - {node: RotateBy, ports: {radians: "1.57"}}
               - {node: Sleep, ports: {msec: "1200"}}
-              - {node: IsPersonWaving}
+              - {node: IsPersonWaving, ports: {raised: "true"}}
           - group: Sequence
             steps:
               - {node: RotateBy, ports: {radians: "1.57"}}
               - {node: Sleep, ports: {msec: "1200"}}
-              - {node: IsPersonWaving}
+              - {node: IsPersonWaving, ports: {raised: "true"}}
 
   find_customer:
     description: "Restaurant in a room the robot has not seen: look around, and when nobody waves drive to the nearest unexplored edge of the map being built, look around again (up to six stops); FAILS when nobody waved anywhere"

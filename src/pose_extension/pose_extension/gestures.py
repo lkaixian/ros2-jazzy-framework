@@ -74,3 +74,9 @@ def waving(history, min_conf=0.5):
         if reversals >= 2:
             return True
     return False
+
+
+def hand_up_held(history, raised, min_conf=0.4, frames=8, share=0.8):
+    """A hand held up: raised(kps, min_conf) (stop.hand_raised) in at least `share` of the last `frames`+ frames. history: [(t, kps)]."""
+    last = [k for _t, k in history[-frames:]]
+    return len(last) >= frames and sum(bool(raised(k, min_conf)) for k in last) >= share * len(last)
