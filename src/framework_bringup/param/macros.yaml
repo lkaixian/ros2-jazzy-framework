@@ -1327,8 +1327,12 @@ macros:
     params: {slot: {default: customer1}}
     example_args: {slot: customer1}
     steps:
-      - group: Fallback          # face the barman: the base turns to the nearest person; never fails
+      - group: Fallback          # face the barman (the microphone is directional): the enrolled face "Barman" (tools/edu/run_macro.py enroll_host host=Barman, before the test), else the nearest person; never fails
         steps:
+          - group: Sequence
+            steps:
+              - {node: FindPerson, ports: {who: Barman, out_track_id: "{barman_id}"}}
+              - {node: FollowTarget, ports: {track_id: "{barman_id}", timeout_ms: "3000"}}
           - group: Sequence
             steps:
               - {node: DetectPerson}
