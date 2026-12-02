@@ -69,8 +69,8 @@ pid_extension_node:
     scan_required: true         # no fresh scan = refuse to drive (real robot)
     scan_yaw_offset: 3.1416     # rad: lidar faces backwards on this robot (= base_to_laser yaw in navigation.yaml)
     depth_scan_topic: depth_scan  # 2.5D: a second obstacle source, the RealSense depth image as a scan (sensors.launch depth_scan:=true; no messages = ignored)
-    detour_after_sec: 1.0        # RetraceTrail: blocked this long -> excuse me + step around, max_detours times
-    max_detours: 3
+    retrace_patience_sec: 45.0   # RetraceTrail boxed in (no free gap toward the next crumb): says excuse me every 8 s and waits this long before failing
+    gap_clear_m: 0.8             # RetraceTrail steers into the nearest heading with at least this much free distance
     blocked_give_up_sec: 3.0     # blocked this long -> the node fails instead of waiting forever
     cam_height: 0.8              # m: RealSense lens above the floor (about, from memory, not measured); BackUpForFace uses it
     vfov_deg: 42.0               # RealSense colour vertical field of view

@@ -16,7 +16,7 @@ from pid_extension.trail import Trail, trail_error
 from pid_extension.follow import face_distance, face_visible, LostPolicy, Memory, select
 from pid_extension.target import TargetModel
 from pid_extension.excuse import other_person_near, should_excuse
-from pid_extension.retrace import forward_speed, retrace_step
+from pid_extension.retrace import forward_speed, pick_heading, retrace_step
 from pid_extension.pid import MIN_STANDOFF_M, PID, range_speed
 
 
@@ -31,7 +31,7 @@ class PidExtension(ExtensionExecutor):
                          cmd_vel_topic='pid_extension/cmd_vel', max_linear=0.15,
                          max_angular=0.6, stale_sec=0.5, lost_sec=1.0, rate_hz=20.0,
                          scan_topic='scan', stop_distance=0.40, guard_half_width_deg=35.0, scan_stale_sec=0.5,
-                         scan_required=False, scan_yaw_offset=0.0, blocked_give_up_sec=3.0, depth_scan_topic='', detour_after_sec=1.0, max_detours=3, avoid_turn=0.4,
+                         scan_required=False, scan_yaw_offset=0.0, blocked_give_up_sec=3.0, depth_scan_topic='', retrace_patience_sec=45.0, gap_clear_m=0.8, avoid_turn=0.4,
                          hfov_deg=69.0, goto_sec=6.0, search_sec=12.0, reid_radius=1.2, turn_clearance=0.22, slow_ramp=0.3, reid_sim=0.7, target_score=0.5,
                          cam_height=0.8, vfov_deg=42.0, excuse_text='Excuse me, may I pass please?', speak_service='tts/speak').items():
             self.declare_parameter(k, v)
@@ -294,31 +294,27 @@ class PidExtension(ExtensionExecutor):
         if self.speak.service_is_ready():
             self.speak.call_async(Speak.Request(text=self.get_parameter('excuse_text').value, voice='', blocking=False))
 
-    def _near(self, v):
-        """Nearest obstacle ahead from the lidar OR the depth camera (None = clear)."""
-        d = [x for x in (self.guard.blocked(v), self.depth_guard.blocked(v) if self.depth_guard else None) if x is not None]
-        return min(d) if d else None
-
-    def _side(self):
-        """+1 = the left is freer, -1 = the right (the lidar decides, the depth camera when the lidar has no opinion)."""
-        return self.guard.freer_side() or (self.depth_guard.freer_side() if self.depth_guard else 0) or 1
+    def _room(self, bearing):
+        """Free distance along a bearing: the nearer of the lidar and the depth camera."""
+        return min(g.room(bearing) for g in (self.guard, self.depth_guard) if g is not None)
 
     def _retrace(self, ports, ctl):
         """Drive back along the path FollowTarget(trail=true) recorded, newest crumb to oldest (no map needed). Turns on the spot toward the
-        next crumb first (the robot arrives facing away from where it came from). Blocked for detour_after_sec: say excuse me, turn to the freer
-        side until the way ahead is clear, drive past for ~1.5 s, then rejoin the nearest crumb; after max_detours, or blocked_give_up_sec
-        with nothing to try, it stops and fails (the plan then asks Nav2). shortcut: a blind sidestep, no local map; upgrade: costmap detour."""
+        next crumb first (the robot arrives facing away from where it came from). When the way to the crumb is closer than gap_clear_m it
+        steers into the nearest free gap instead (pick_heading, lidar + depth camera), keeping the side it chose; boxed in, it stops, says
+        excuse me every 8 s and WAITS (people move) for retrace_patience_sec before failing, so the plan can ask Nav2. shortcut: reactive,
+        no local map, no memory of what it passed; upgrade: Nav2 rolling-window costmap in the odom frame."""
         speed = port_float(ports, 'speed', 0.2, lo=0.05, hi=0.3)
         arrive = port_float(ports, 'arrive_m', 0.4, lo=0.1, hi=2.0)
-        timeout = port_float(ports, 'timeout_ms', 120000.0, lo=1000.0, hi=900000.0) / 1000.0
+        timeout = port_float(ports, 'timeout_ms', 180000.0, lo=1000.0, hi=900000.0) / 1000.0
         path = self.last_trail[::-1]
         if not path:
             return False, 'no trail recorded (FollowTarget trail=true first)'
         par, pid = self.get_parameter, self.pids['heading']
         pid.reset()
         dt = 1.0 / par('rate_hz').value
-        end, idx, blocked_since = time.monotonic() + timeout, 0, None
-        detours, mode, mode_t, side = 0, None, 0.0, 1
+        safe, stop = par('gap_clear_m').value, par('stop_distance').value
+        end, idx, boxed_since, side, last_excuse = time.monotonic() + timeout, 0, None, 1, -99.0
         try:
             while True:
                 if ctl.cancelled:
@@ -329,37 +325,24 @@ class PidExtension(ExtensionExecutor):
                 idx, target, err, done = retrace_step(pose, path, idx, arrive_m=arrive)
                 if done:
                     return True, 'back at the start of the trail'
-                v = min(forward_speed(err, speed), par('max_linear').value)
-                w = pid.update(0.0, 0.0, dt, err=err)
-                if mode == 'turn':                      # sidestep: turn away from the obstacle until the way ahead is clear (max ~3 s = about 90 degrees)
-                    v, w = 0.0, side * par('avoid_turn').value * (self.guard.too_close(par('turn_clearance').value) is None)      # no turning into something beside us
-                    if self._near(0.2) is None or now - mode_t > 3.0:
-                        mode, mode_t = 'pass', now
-                elif mode == 'pass':                    # drive on past it, straight, still stopping for anything closer than stop_distance
-                    v, w = speed, 0.0
-                    if now - mode_t > 1.5:
-                        mode = None
-                if mode != 'turn':
-                    near = self._near(v) if v > 0.0 else self.guard.too_close(par('turn_clearance').value)     # turning on the spot sweeps the footprint
-                    if near is not None:
-                        v, w = 0.0, 0.0
-                        mode = None if mode == 'pass' else mode
-                    elif self.depth_guard is not None and v > 0.0:
-                        v *= min(self.guard.slow_factor(v, par('slow_ramp').value), self.depth_guard.slow_factor(v, par('slow_ramp').value))
-                    elif v > 0.0:
-                        v *= self.guard.slow_factor(v, par('slow_ramp').value)
-                    if near is not None:
-                        blocked_since = blocked_since or now
-                        waited = now - blocked_since
-                        if waited > par('detour_after_sec').value and detours < par('max_detours').value and v == 0.0:
-                            detours += 1
-                            side, mode, mode_t, blocked_since = self._side(), 'turn', now, None
-                            self._excuse(now)
-                            self.get_logger().info(f'RetraceTrail: blocked {near:.2f} m ahead, detour {detours}/{par("max_detours").value} to the {"left" if side > 0 else "right"}')
-                        elif waited > par('blocked_give_up_sec').value + 3.0 * par('max_detours').value:
-                            return False, f'obstacle {near:.2f} m in the way: stopped'
-                    else:
-                        blocked_since = None
+                heading = err if abs(err) > 0.8 else pick_heading(err, self._room, safe, prefer=side)      # far off the crumb: turn on the spot first
+                if heading is None:                      # boxed in: wait for people to move, ask them to
+                    boxed_since = boxed_since or now
+                    if now - last_excuse > 8.0:
+                        last_excuse = now
+                        self._excuse(now)
+                    if now - boxed_since > par('retrace_patience_sec').value:
+                        return False, f'boxed in for {now - boxed_since:.0f} s: stopped'
+                    v, w = 0.0, 0.0
+                else:
+                    boxed_since = None
+                    if abs(heading - err) > 0.05:
+                        side = 1 if heading > err else -1
+                    v = min(forward_speed(heading, speed), par('max_linear').value)
+                    v *= max(0.0, min(1.0, (self._room(heading) - stop) / 0.4))        # ease off before anything ahead on that heading
+                    w = pid.update(0.0, 0.0, dt, err=heading)
+                    if v <= 0.0 and self.guard.too_close(par('turn_clearance').value) is not None:
+                        w = 0.0                          # turning on the spot sweeps the footprint: not into something beside us
                 self._cmd(v, w)
                 if now > end:
                     return False, 'timeout'
