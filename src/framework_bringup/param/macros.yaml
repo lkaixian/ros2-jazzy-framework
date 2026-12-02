@@ -1289,6 +1289,16 @@ macros:
     params: {slot: {default: customer1}}
     example_args: {slot: customer1}
     steps:
+      - group: Fallback          # eye contact: the base turns to the customer and the arm tilts the arm camera up at their face (needs the taught look_pose and live: true); never fails
+        steps:
+          - group: Sequence
+            steps:
+              - group: Fallback
+                steps:
+                  - {node: FollowTarget, ports: {timeout_ms: "2500"}}
+                  - {node: AlwaysSuccess}
+              - {node: ArmLook, ports: {search: "true"}}
+          - {node: AlwaysSuccess}
       - group: Fallback
         retry: 3
         steps:
@@ -1470,7 +1480,15 @@ macros:
               - {macro: note_look, args: {slot: "customer1"}}
               - {node: RememberPose, ports: {out_x: "{customer1_px}", out_y: "{customer1_py}", out_yaw: "{customer1_pyaw}"}}
               - {macro: take_order, args: {slot: "customer1"}}
-              - {macro: goto_pose, args: {x: "{bar_px}", y: "{bar_py}", yaw: "{bar_pyaw}"}}
+              - group: Parallel          # fold the arm from eye contact WHILE driving back to the bar
+                success_count: 2
+                failure_count: 1
+                steps:
+                  - group: Fallback
+                    steps:
+                      - {macro: park_arm}
+                      - {node: AlwaysSuccess}
+                  - {macro: goto_pose, args: {x: "{bar_px}", y: "{bar_py}", yaw: "{bar_pyaw}"}}
               - {macro: tell_order, args: {slot: "customer1"}}
               - group: Fallback
                 steps:
@@ -1491,7 +1509,15 @@ macros:
               - {macro: note_look, args: {slot: "customer2"}}
               - {node: RememberPose, ports: {out_x: "{customer2_px}", out_y: "{customer2_py}", out_yaw: "{customer2_pyaw}"}}
               - {macro: take_order, args: {slot: "customer2"}}
-              - {macro: goto_pose, args: {x: "{bar_px}", y: "{bar_py}", yaw: "{bar_pyaw}"}}
+              - group: Parallel          # fold the arm from eye contact WHILE driving back to the bar
+                success_count: 2
+                failure_count: 1
+                steps:
+                  - group: Fallback
+                    steps:
+                      - {macro: park_arm}
+                      - {node: AlwaysSuccess}
+                  - {macro: goto_pose, args: {x: "{bar_px}", y: "{bar_py}", yaw: "{bar_pyaw}"}}
               - {macro: tell_order, args: {slot: "customer2"}}
               - group: Fallback
                 steps:
