@@ -1323,22 +1323,37 @@ macros:
       - {node: Speak, ports: {text: "Thank you, I will pass on your order."}}
 
   tell_order:
-    description: "Say aloud the order remembered with take_order (to the barman at the counter)"
+    description: "At the Kitchen-bar: turn to the barman (the nearest person) and say the order remembered with take_order, and where the customer sits"
     params: {slot: {default: customer1}}
     example_args: {slot: customer1}
     steps:
-      - {node: Speak, ports: {text: "New order: {person}.", person: "{${slot}_order}", skip_if_unknown: "true"}}
+      - group: Fallback          # face the barman: the base turns to the nearest person; never fails
+        steps:
+          - group: Sequence
+            steps:
+              - {node: DetectPerson}
+              - {node: FollowTarget, ports: {timeout_ms: "3000"}}
+          - {node: AlwaysSuccess}
+      - {node: Speak, ports: {text: "Barman, a new order: {person}.", person: "{${slot}_order}", skip_if_unknown: "true"}}
+      - {node: Speak, ports: {text: "The customer is {detail}.", detail: "{customer_where}", skip_if_unknown: "true"}}
 
   serve_order_tray:
     description: "Restaurant WITHOUT the arm (the penalised fallback): after the order was told at the counter, wait until the barman says it is ready (on the tray), drive back to where the customer was (remembered by RememberPose under the slot), say the order and wait for the customer to take it. No arm: people load and unload the tray"
     params: {slot: {default: customer1}}
     example_args: {slot: customer1}
     steps:
-      - {node: Speak, ports: {text: "Please put the order on my tray and say ready."}}
-      - {node: WaitForPhrase, ports: {words: "ready,done,here you go", timeout_ms: "180000"}}
-      - {node: Speak, ports: {text: "Thank you. I am taking it to the customer."}}
-      - {node: NavigateToPose, ports: {x: "{${slot}_px}", y: "{${slot}_py}", yaw: "{${slot}_pyaw}"}}
-      - {node: Speak, ports: {text: "Here is your order: {person}. Please take it from my tray and say thank you.", person: "{${slot}_order}"}}
+      - {node: Speak, ports: {text: "Please put the order on my tray. When it is all there, say order ready and I will serve it."}}
+      - {node: WaitForPhrase, ports: {words: "order ready,ready,serve,serve it,done,here you go", timeout_ms: "180000"}}
+      - {node: Speak, ports: {text: "Thank you. I am taking it to the customer now."}}
+      - group: Fallback          # the customer's table, remembered when the order was taken; retried after clearing the costmaps, never ends the plan
+        steps:
+          - {node: NavigateToPose, ports: {x: "{${slot}_px}", y: "{${slot}_py}", yaw: "{${slot}_pyaw}"}}
+          - group: Sequence
+            steps:
+              - {node: ClearCostmaps}
+              - {node: NavigateToPose, ports: {x: "{${slot}_px}", y: "{${slot}_py}", yaw: "{${slot}_pyaw}"}}
+          - {node: AlwaysSuccess}
+      - {node: Speak, ports: {text: "Your order is ready: {person}. Please take it from my tray and say thank you.", person: "{${slot}_order}"}}
       - group: Fallback          # the customer taking it is the end; no answer is not a failure
         steps:
           - {node: WaitForPhrase, ports: {words: "thank you,thanks,got it,i have it", timeout_ms: "30000"}}
@@ -1378,23 +1393,12 @@ macros:
               - {macro: put_down, args: {place: table}}
 
   serve_order:
-    description: "Restaurant with the arm: serve up to three items of the remembered order (see ExtractOrder), one trip each: pick at the Kitchen-bar, put down on the customer's table. Then say it is served"
+    description: "Restaurant, serving the remembered order on the tray (the arm cannot carry an order, so this is the way): fold the arm, the barman puts the order on the tray and says order ready, the robot drives to the customer's table and tells them to take it. serve_item (arm pick and place) is kept for later"
     params: {slot: {default: customer1}}
     example_args: {slot: customer1}
     steps:
-      - group: Fallback          # the arm first; no recognised item, or any item the arm could not serve: the tray way (the barman puts it on the tray), arm folded first
-        steps:
-          - group: Sequence
-            steps:
-              - {node: IsSet, ports: {value: "{${slot}_item1}"}}
-              - {macro: serve_item, args: {slot: "${slot}", n: "1"}}
-              - {macro: serve_item, args: {slot: "${slot}", n: "2"}}
-              - {macro: serve_item, args: {slot: "${slot}", n: "3"}}
-              - {node: Speak, ports: {text: "Your order is on the table. Enjoy!"}}
-          - group: Sequence
-            steps:
-              - {macro: park_arm}
-              - {macro: serve_order_tray, args: {slot: "${slot}"}}
+      - {macro: park_arm}
+      - {macro: serve_order_tray, args: {slot: "${slot}"}}
 
   scan_for_wave:
     description: "Restaurant: look for a waving customer in one turn on the spot (four views, a quarter turn apart); fails when nobody waves"
