@@ -145,7 +145,7 @@ local_costmap:
       obstacle_layer:
         plugin: nav2_costmap_2d::ObstacleLayer
         enabled: true
-        observation_sources: scan
+        observation_sources: scan depth_scan      # the depth camera as a second obstacle source (needs sensors.launch depth_scan:=true, now the default): things the lidar's one plane misses; the GLOBAL costmap keeps the lidar only so the map is not polluted
         scan:
           topic: /scan_filtered     # scan_mask_node: /scan minus the beams on the robot's own body
           max_obstacle_height: 2.0
