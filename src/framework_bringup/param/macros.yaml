@@ -1357,7 +1357,14 @@ macros:
             steps:
               - {node: NavigateToPose, ports: {x: "{bar_px}", y: "{bar_py}", yaw: "{bar_pyaw}"}}
               - {macro: pick_object, args: {label: "{${slot}_item${n}}"}}
-              - {node: NavigateToPose, ports: {x: "{${slot}_px}", y: "{${slot}_py}", yaw: "{${slot}_pyaw}"}}
+              - group: Fallback          # the table pose again after clearing the costmaps (a person or chair that moved blocked the first try)
+                steps:
+                  - {node: NavigateToPose, ports: {x: "{${slot}_px}", y: "{${slot}_py}", yaw: "{${slot}_pyaw}"}}
+                  - group: Sequence
+                    steps:
+                      - {node: ClearCostmaps}
+                      - {node: NavigateToPose, ports: {x: "{${slot}_px}", y: "{${slot}_py}", yaw: "{${slot}_pyaw}"}}
+              - {node: Speak, ports: {text: "Here is the order for the customer {detail}.", detail: "{customer_where}", skip_if_unknown: "true"}}      # where the customer was seen (see_customer), so the right person answers
               - {macro: put_down, args: {place: table}}
 
   serve_order:
