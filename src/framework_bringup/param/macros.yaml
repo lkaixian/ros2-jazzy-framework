@@ -794,8 +794,11 @@ macros:
         steps:
           - group: Sequence
             steps:
-              - {node: Speak, ports: {text: "Here's your bag. Please take it."}}
-              - {node: WaitForPhrase, ports: {words: "thank you,thanks,got it,i have it", timeout_ms: "20000"}}
+              - {node: Speak, ports: {text: "Here's your bag. Please take it. I will head back in ten seconds."}}
+              - group: Fallback          # a thank you ends the wait early; silence ends it after 10 s (the gripper opens either way)
+                steps:
+                  - {node: WaitForPhrase, ports: {words: "thank you,thanks,got it,i have it", timeout_ms: "10000"}}
+                  - {node: AlwaysSuccess}
               - {node: OpenGripper}
           - {node: AlwaysSuccess}
       - {macro: say, args: {text: "You're welcome! I'll head back to the arena now."}}
