@@ -10,6 +10,9 @@ whitelist:
   - say
   - greet_guest
   - scan_seats
+  - wait_for_door
+  - show_drink
+  - small_talk
   - note_host
   - find_customer
   - goto_pose
@@ -414,11 +417,11 @@ macros:
       - {macro: say, args: {text: "Hello, I see you"}}
 
   guide_to:
-    description: "Tell people to follow, drive to a named place, announce arrival"
-    params: {place: {required: true}}
+    description: "Tell people to follow, drive to a named place, announce arrival; text = what it says first"
+    params: {place: {required: true}, text: {default: "Please follow me, I'll take you to the others."}}
     example_args: {place: door}
     steps:
-      - {macro: say, args: {text: "Please follow me, I'll take you to the others."}}
+      - {macro: say, args: {text: "${text}"}}
       - group: Fallback          # wait up to 8 s until the lidar sees someone close behind (the guest), then go anyway
         steps:
           - group: Fallback
@@ -984,20 +987,81 @@ macros:
       - {macro: greet_guest, args: {slot: "${slot}"}}
 
 
+  wait_for_door:
+    description: "Stand still and wait until the door is opened: the doorbell rings, the picture changes (the white cardboard on the door moves), the lidar ranges jump, or a person steps up within 2.5 m (up to 10 minutes); then say (preloaded speech) that someone opened the door and it will invite the guest"
+    steps:
+      - group: Parallel          # the first of the four ends it
+        success_count: 1
+        failure_count: 4
+        steps:
+          - {node: DetectSound, ports: {kind: doorbell, timeout_ms: "600000"}}
+          - {node: DetectDoorChange, ports: {timeout_ms: "600000"}}
+          - group: Fallback
+            retry: 600
+            steps:
+              - {node: DetectPerson, ports: {max_distance: "2.5"}}
+              - group: Sequence
+                steps:
+                  - {node: Sleep, ports: {msec: "1000"}}
+                  - {node: AlwaysFailure}
+      - {node: Speak, ports: {text: "Someone opened the door. I will take a look and invite the customer."}}      # same words as tts_node preload in audio.yaml
+
+  show_drink:
+    description: "Lead the guest to the kitchen counter, say where their drink is and point at it with the arm (found by the label on the bottle), wait until it is taken (up to about 40 s, then carry on), say it is time for the living room (preloaded speech); never fails; slot = guest1 / guest2"
+    params: {slot: {default: guest1}, place: {default: kitchen_counter}}
+    example_args: {slot: guest1}
+    steps:
+      - {macro: guide_to, args: {place: "${place}", text: "Please follow me to the kitchen. I will show you your drink."}}
+      - group: Fallback
+        steps:
+          - group: Sequence
+            steps:
+              - group: Fallback          # the vision model may miss once
+                retry: 2
+                steps:
+                  - {node: LocateDrink, ports: {item: "{${slot}_drink}", out_radians: "{drink_rad}"}}
+              - {node: Speak, ports: {text: "Your {detail} is here. Please take it.", detail: "{${slot}_drink}"}}
+              - group: Fallback
+                steps:
+                  - {node: ArmPoint, ports: {radians: "{drink_rad}"}}
+                  - {node: AlwaysSuccess}
+              - group: Fallback          # it is gone = taken; after about 40 s carry on anyway
+                retry: 8
+                steps:
+                  - {node: LocateDrink, ports: {item: "{${slot}_drink}", absent: "true"}}
+                  - group: Sequence
+                    steps:
+                      - {node: Sleep, ports: {msec: "2000"}}
+                      - {node: AlwaysFailure}
+                  - {node: AlwaysSuccess}
+          - group: Sequence          # not found: tell where to look and give them a few seconds
+            steps:
+              - {node: Speak, ports: {text: "Please take a {detail} from the counter.", detail: "{${slot}_drink}"}}
+              - {node: Sleep, ports: {msec: "6000"}}
+      - {node: Speak, ports: {text: "Alright, let's head to the living room."}}      # same words as tts_node preload in audio.yaml
+      - {macro: park_arm}
+
+  small_talk:
+    description: "Ask the guest about an interest, answer it, and tell the host; never fails; slot = guest1 / guest2"
+    params: {slot: {default: guest1}, host: {default: host}}
+    example_args: {slot: guest1, host: John}
+    steps:
+      - group: Fallback
+        steps:
+          - group: Sequence
+            steps:
+              - {node: Speak, ports: {text: "So {person}, what do you like to do in your free time?", person: "{${slot}_name}"}}
+              - {node: WaitForTranscript, ports: {timeout_ms: "15000", out_text: "{${slot}_hobby_heard}"}}
+              - {node: ExtractAnswer, ports: {kind: anything, text: "{${slot}_hobby_heard}", out_value: "{${slot}_hobby}"}}
+              - {node: Speak, ports: {text: "That sounds nice. ${host}, {person} says: {detail}.", person: "{${slot}_name}", detail: "{${slot}_hobby}"}}
+          - {node: AlwaysSuccess}
+
   greet_guest:
     description: "A guest is at the door (the robot is already there): wait for them to step up, welcome them, ask name and favourite drink, tilt the arm camera up, describe them and remember the face. receive_guest = go to the door + this"
     params: {slot: {default: guest1}}
     example_args: {slot: guest1}
     steps:
-      - group: Fallback          # the door is open by default: the guest steps up to the robot (a person within 2.5 m). The doorbell detector is NOT used here: on the real robot it fired on
-        retry: 180               # voices every 30-70 s (344-533 Hz "tones"), so a person in front is the only trigger; macro wait_for_doorbell still exists for a closed door
-        steps:
-          - {node: DetectPerson, ports: {max_distance: "2.5"}}
-          - group: Sequence
-            steps:
-              - {node: Sleep, ports: {msec: "1000"}}
-              - {node: AlwaysFailure}
-      - {node: Speak, ports: {text: "Hello, welcome! Come on in."}}
+      - {macro: wait_for_door}
       - group: Fallback
         steps:
           - {node: DetectPerson}
@@ -1185,11 +1249,13 @@ macros:
     steps:
       - {node: Speak, ports: {text: "Okay, I'm ready. I'll wait here at the door for our first guest."}}
       - {macro: receive_guest, args: {slot: guest1}}
-      - {macro: guide_to, args: {place: "${living_place}"}}
+      - {macro: show_drink, args: {slot: guest1}}
+      - {macro: guide_to, args: {place: "${living_place}", text: "Please follow me."}}
       - {macro: scan_seats, args: {host: "${host}"}}      # a full circle: where the seats are and where the host is, remembered
       - {macro: note_host, args: {host: "${host}"}}      # the host described once, told to both guests
       - {macro: introduce_new_guest, args: {slot: guest1, host: "${host}", host_drink: "${host_drink}", host_pron: "${host_pron}"}}
       - {macro: offer_seat, args: {host: "${host}"}}
+      - {macro: small_talk, args: {slot: guest1, host: "${host}"}}
       - {node: Speak, ports: {text: "Everyone, I will go back to the door now to invite the next guest."}}
       - group: Parallel          # fold the arm WHILE driving back to the door: the park (15-30 s) no longer comes before the drive
         success_count: 2
@@ -1198,11 +1264,14 @@ macros:
           - {macro: park_arm}
           - {macro: go_to_place, args: {place: door}}
       - {macro: greet_guest, args: {slot: guest2}}
-      - {macro: guide_to, args: {place: "${living_place}"}}
+      - {macro: show_drink, args: {slot: guest2}}
+      - {macro: guide_to, args: {place: "${living_place}", text: "Please follow me."}}
+      - {macro: scan_seats, args: {host: "${host}"}}      # people may have changed seats: look again where everybody sits now
       - {macro: introduce_new_guest, args: {slot: guest2, host: "${host}", host_drink: "${host_drink}", host_pron: "${host_pron}"}}
       - {macro: introduce_pair, args: {a: guest1, b: guest2}}
       - {macro: describe_guest, args: {slot: guest1}}
       - {macro: offer_seat, args: {host: "${host}"}}
+      - {macro: small_talk, args: {slot: guest2, host: "${host}"}}
       - {macro: park_arm}
       - {node: Speak, ports: {text: "That's everyone. Enjoy the party!"}}
 

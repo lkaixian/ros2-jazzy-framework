@@ -134,3 +134,17 @@ def ask(url, bgr, timeout=20.0, prompt=PROMPT):
         raise RuntimeError(f'no vision server at {url}: {e}') from None
     except (KeyError, ValueError, IndexError):
         raise RuntimeError('the vision server gave an unreadable reply') from None
+
+
+def locate_prompt(item):
+    return (f'Several drinks stand next to each other. Which one is "{item}"? Read the labels. Answer as JSON with exactly one key: x = the horizontal centre of that drink '
+            f'as a number from 0.0 (left edge of the picture) to 1.0 (right edge), or -1 when no drink is labelled "{item}". Only what you can see. Output only the JSON.')
+
+
+def parse_locate(text):
+    """x in 0..1 from the model's JSON answer, None when the drink is not there or the answer is not usable."""
+    try:
+        x = float(json.loads(text[text.index('{'):text.rindex('}') + 1])['x'])
+    except (ValueError, KeyError, TypeError):
+        return None
+    return x if 0.0 <= x <= 1.0 else None

@@ -72,6 +72,7 @@ def test_the_kokoro_engine_speaks_through_aplay_and_never_falls_into_the_piper_b
             popen.append(cmd)
             self.stdin = io.BytesIO()
     monkeypatch.setattr(subprocess, 'Popen', FakeProc)
-    node = N(engine='kokoro', kokoro=N(synth=lambda text, voice, speed, lang: (b'\x00\x01' * 10, 24000)), get_parameter=lambda k: N(value=params[k]))
+    node = N(engine='kokoro', kokoro=N(synth=lambda text, voice, speed, lang: (b'\x00\x01' * 10, 24000)), get_parameter=lambda k: N(value=params[k]), pcm={})
+    node._synth = lambda text, voice: TtsNode._synth(node, text, voice)
     proc = TtsNode._launch(node, 'Hello', '')
     assert popen and popen[0][0] == 'aplay' and '24000' in popen[0] and proc.stdin is None

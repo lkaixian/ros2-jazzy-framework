@@ -1,5 +1,7 @@
 extension: pose_extension
 nodes:
+  DetectDoorChange: {category: Action, required: [], optional: [timeout_ms, source, image_frac, scan_beams, out_how], description: "Stand still and wait (default 10 min) until the door opens: the picture changes (the white cardboard on the door moves, image_frac of the pixels, default 0.12) or the lidar ranges jump (scan_beams beams, default 15); source = both | camera | lidar; out_how = camera | lidar; fails on timeout. A person walking into view counts too"}
+  LocateDrink: {category: Action, required: [item], optional: [timeout_sec, absent, out_radians, out_pos], description: "absent=true: succeeds when the drink is NOT in view (it was taken). One look of the vision model at the base camera for the drink whose LABEL reads item: out_radians (+ = left, for ArmPoint) and out_pos (0 left .. 1 right); fails when no such drink is in view (also how a taken drink is noticed) or the model is too slow"}
   GetPersonPose: {category: Condition, required: [], optional: [track_id, min_conf], description: "A person with a usable pose skeleton is visible"}
   IsPersonWaving: {category: Condition, required: [], optional: [raised, track_id, min_conf], description: "raised=true: a hand held up for about a second counts as well as a swinging one. A person is waving"}
   IsPersonPointing: {category: Condition, required: [], optional: [track_id, direction, min_conf], description: "A person is pointing (direction: left|right in image coordinates)"}

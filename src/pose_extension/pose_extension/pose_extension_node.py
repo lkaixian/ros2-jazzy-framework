@@ -15,11 +15,11 @@ from nav_msgs.msg import Odometry
 from object_detection_msgr.msg import ObjectArray
 from person_detection_msgr.msg import PersonArray
 from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile, ReliabilityPolicy
-from sensor_msgs.msg import Image
+from sensor_msgs.msg import Image, LaserScan
 from std_msgs.msg import Int32, String
 
 from pose_extension import attributes, gestures
-from pose_extension import people, vlm
+from pose_extension import change, people, vlm
 from pose_extension.genderage import face_square, GenderAge, vote
 from pose_extension.hands import five_fingers, HandModel
 from pose_extension.stop import hand_raised, StopGate
@@ -71,7 +71,7 @@ class PoseExtension(ExtensionExecutor):
         super().__init__('pose_extension')
         for k, v in dict(persons_topic='persons', objects_topic='objects', window_sec=1.5, max_age_sec=0.7,
                          faces_topic='faces', image_topic='/camera/image_raw', face_parsing_model='',
-                         min_face_px=attributes.MIN_FACE_PX, candidates_topic='/arm_eye/objects', categories_file='', hfov_deg=69.0, genderage_model='', odom_topic='odom', vlm_url='http://127.0.0.1:8080', vlm_timeout_sec=120.0, describe_features='', describe_max=0,
+                         min_face_px=attributes.MIN_FACE_PX, candidates_topic='/arm_eye/objects', categories_file='', hfov_deg=69.0, scan_topic='scan', genderage_model='', odom_topic='odom', vlm_url='http://127.0.0.1:8080', vlm_timeout_sec=120.0, describe_features='', describe_max=0,
                          arm_image_topic='/arm_cam/rgb/image_raw', arm_image_rotate=180, vlm_warmup=True).items():
             self.declare_parameter(k, v)
         if self.get_parameter('vlm_warmup').value:      # the first image request to llama-server took 14 s (it prepares the vision encoder on first use): do it now, in the background, so the first real look is fast
@@ -103,7 +103,9 @@ class PoseExtension(ExtensionExecutor):
                                  lambda m: self.last.__setitem__('image', (time.monotonic(), m)), qos_profile_sensor_data)
         self.create_subscription(Image, self.get_parameter('arm_image_topic').value,      # the OAK on the gripper: a head-height view once the arm looks up (ArmLook)
                                  lambda m: self.last.__setitem__('arm_image', (time.monotonic(), m)), qos_profile_sensor_data)
-        self.handlers = {'GetPersonPose': self._get_pose, 'IsPersonWaving': self._waving,
+        self.create_subscription(LaserScan, self.get_parameter('scan_topic').value,
+                                 lambda m: self.last.__setitem__('scan', (time.monotonic(), m)), qos_profile_sensor_data)
+        self.handlers = {'DetectDoorChange': self._door_change, 'LocateDrink': self._locate_drink, 'GetPersonPose': self._get_pose, 'IsPersonWaving': self._waving,
                          'IsPersonPointing': self._pointing, 'CountPeople': self._count_people,
                          'CountObjects': self._count_objects, 'FindExtremeObject': self._extreme_object, 'FindFreeSeat': self._find_seat,
                          'DescribePerson': self._describe, 'DescribeAttributes': self._attributes, 'NextObject': self._next_object,
@@ -421,6 +423,52 @@ class PoseExtension(ExtensionExecutor):
         out = {'out_where': scene.get('where', ''), 'out_with': scene.get('with', ''), 'out_text': text, 'out_gender': a['gender'], 'out_pronoun': {'man': 'he', 'woman': 'she'}.get(a['gender'], ''), 'out_age': str(a['age'] or ''),
                'out_hair': a['hair'], 'out_glasses': a['glasses'], 'out_top': top}
         return True, text, out
+
+    def _door_change(self, ports, ctl):
+        """Succeeds when the scene in front of the robot changes (the door opens: the white cardboard moves in the picture, the lidar ranges jump) after a 1.5 s baseline;
+        fails after timeout_ms (default 10 min). The robot must stand still. out_how = camera | lidar. A person walking into view also counts: that is a guest too."""
+        from yolo11_common.base_node import image_to_bgr
+        end = time.monotonic() + port_float(ports, 'timeout_ms', 600000.0, lo=1000.0, hi=1800000.0) / 1000.0
+        frac, beams = port_float(ports, 'image_frac', 0.12, lo=0.01, hi=1.0), int(port_float(ports, 'scan_beams', 15, lo=3, hi=720))
+        use = port_str(ports, 'source', 'both')
+        base_img, base_scan, hits, t0 = None, None, 0, time.monotonic()
+        while time.monotonic() < end:
+            if ctl.cancelled:
+                return False, 'cancelled'
+            img, sc, how = self._fresh('image', 1.0), self._fresh('scan', 1.0), ''
+            grey = cv2.resize(cv2.cvtColor(image_to_bgr(img), cv2.COLOR_BGR2GRAY), (80, 60), interpolation=cv2.INTER_AREA) if img is not None and use != 'lidar' else None
+            if time.monotonic() - t0 < 1.5 or (base_img is None and base_scan is None):
+                base_img, base_scan = (grey if grey is not None else base_img), (list(sc.ranges) if sc is not None else base_scan)
+            else:
+                if grey is not None and base_img is not None and change.picture_change(base_img, grey) > frac:
+                    how = 'camera'
+                elif sc is not None and use != 'camera' and base_scan is not None and change.scan_change(base_scan, sc.ranges) >= beams:
+                    how = 'lidar'
+                hits = hits + 1 if how else 0
+                if hits >= 3:      # three looks in a row (0.6 s): a flicker or one bad scan is not a door
+                    return True, f'the door changed ({how})', {'out_how': how}
+            ctl.sleep(0.2)
+        return False, 'nothing changed'
+
+    def _locate_drink(self, ports, ctl):
+        """Where the drink labelled `item` stands, from one look of the vision model at the base camera: out_radians (+ = left, for ArmPoint) and out_pos (0 left .. 1 right).
+        Fails when it is not there (also how a drink that was taken is noticed) or the model is too slow. shortcut: the position is the model's estimate of the horizontal centre,
+        good to about a bottle width; upgrade with the detector's boxes if the drinks are objects it knows."""
+        from yolo11_common.base_node import image_to_bgr
+        item = port_str(ports, 'item', '')
+        img = self._fresh('image')
+        if not item or img is None:
+            return False, 'no drink name or no recent camera frame'
+        try:
+            x = vlm.parse_locate(vlm.ask(self.get_parameter('vlm_url').value, image_to_bgr(img), port_float(ports, 'timeout_sec', 15.0, lo=3.0, hi=120.0), vlm.locate_prompt(item)))
+        except RuntimeError as e:
+            return False, str(e)
+        if str(ports.get('absent', 'false')).lower() == 'true':      # succeeds when it is GONE: the guest took it
+            return (True, f'{item} is gone') if x is None else (False, f'{item} is still there')
+        if x is None:
+            return False, f'no drink labelled {item} in view'
+        rad = (0.5 - x) * math.radians(self.get_parameter('hfov_deg').value)
+        return True, f'{item} at {x:.2f}', {'out_radians': f'{rad:.3f}', 'out_pos': f'{x:.2f}'}
 
     def _wait_sit(self, ports, ctl):
         """Succeeds when someone in view has been sitting (knees about as high as the hips, people.posture) for `hold_sec`: the guest has taken the seat that was pointed at.

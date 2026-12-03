@@ -23,13 +23,14 @@ class TtsNode(Node):
         for k, v in dict(engine='espeak', voice='', rate=160, piper_model='',
                          piper_rate=22050, audio_device='', max_queue=16,
                              kokoro_model='', kokoro_voices='', kokoro_speed=1.0,
-                             kokoro_lang='en-us').items():
+                             kokoro_lang='en-us', preload=['']).items():
             self.declare_parameter(k, v)
         self.engine = self.get_parameter('engine').value
         if self.engine not in ('espeak', 'piper', 'kokoro', 'mock'):
             raise ValueError(f'unknown engine {self.engine!r}')
         self.kokoro = (backends.Kokoro(self.get_parameter('kokoro_model').value, self.get_parameter('kokoro_voices').value)
                        if self.engine == 'kokoro' else None)      # loaded now: a missing model stops the node here, not at the first sentence
+        self.pcm = {}      # (text, voice) -> (pcm, rate): a phrase said before, or listed in `preload`, is played without synthesis (no delay at the moment it matters)
         self.q = queue.Queue(maxsize=self.get_parameter('max_queue').value)
         self.proc = None
         self.lock = threading.Lock()
@@ -40,8 +41,26 @@ class TtsNode(Node):
         self.create_service(Speak, 'tts/speak', self._on_speak, callback_group=cb)
         self.create_service(Trigger, 'tts/stop', self._on_stop, callback_group=cb)
         threading.Thread(target=self._worker, daemon=True).start()
+        if self.kokoro:
+            threading.Thread(target=self._preload, daemon=True).start()
         self._publish(TtsStatus.IDLE)
         self.get_logger().info(f'TTS engine: {self.engine}')
+
+    def _synth(self, text, voice):
+        p = self.get_parameter
+        key = (text, voice or p('voice').value)
+        if key not in self.pcm:
+            self.pcm[key] = self.kokoro.synth(text, key[1], p('kokoro_speed').value, p('kokoro_lang').value)
+        return self.pcm[key]
+
+    def _preload(self):
+        for t in self.get_parameter('preload').value:
+            if t.strip():
+                try:
+                    self._synth(t.strip(), '')
+                except Exception as e:  # noqa: BLE001
+                    self.get_logger().warning(f'preload failed for {t!r}: {e}')
+        self.get_logger().info(f'{len(self.pcm)} phrases preloaded')
 
     def _publish(self, state, text='', error=''):
         m = TtsStatus(state=state, text=text, error=error, queued=self.q.qsize())
@@ -86,7 +105,7 @@ class TtsNode(Node):
                                                         p('rate').value),
                                     stderr=subprocess.PIPE)
         if self.engine == 'kokoro':      # synthesised in-process, played by aplay; a thread feeds the pipe so tts/stop can still terminate aplay at once
-            pcm, rate = self.kokoro.synth(text, voice or p('voice').value, p('kokoro_speed').value, p('kokoro_lang').value)
+            pcm, rate = self._synth(text, voice)
             proc = subprocess.Popen(backends.aplay_cmd(rate, p('audio_device').value), stdin=subprocess.PIPE, stderr=subprocess.PIPE)
             pipe, proc.stdin = proc.stdin, None
 
