@@ -1062,6 +1062,10 @@ macros:
     example_args: {slot: guest1}
     steps:
       - {macro: wait_for_door}
+      - group: Fallback          # take a look: step out to where the guest stands (receptionist_wait, outside the opened door); a map without that place just stays
+        steps:
+          - {macro: go_to_place, args: {place: receptionist_wait}}
+          - {node: AlwaysSuccess}
       - group: Fallback
         steps:
           - {node: DetectPerson}
