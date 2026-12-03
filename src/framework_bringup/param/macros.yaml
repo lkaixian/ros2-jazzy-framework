@@ -1474,7 +1474,7 @@ macros:
               - {node: AlwaysSuccess}
 
   restaurant_round:
-    description: "Restaurant for two customers, one after the other: a customer waves, walk up, remember where they are, take and confirm the order, go back to the Kitchen-bar (remembered at the start) and tell it, pick each item (up to three) from the Kitchen-bar with the arm and put it on the customer's table (serve_order_tray = the no-arm tray fallback)"
+    description: "Restaurant for two customers, one after the other: a customer waves, walk up, remember where they are, take and confirm the order, go back to the Kitchen-bar (remembered at the start) and tell the barman the order; it does NOT serve (asking someone to take the order is penalised); serve_order / serve_order_tray stay available"
     steps:
       - {node: RememberPose, ports: {out_x: "{bar_px}", out_y: "{bar_py}", out_yaw: "{bar_pyaw}"}}      # the Kitchen-bar = where the robot starts: in a map built live its own origin, so places.yaml cannot know it
       # one block per customer (not a macro: macros nest only 4 deep). A customer that cannot be finished is given up on, so the next one is still served
@@ -1502,7 +1502,6 @@ macros:
                 steps:
                   - {node: ExtractOrder, ports: {text: "{customer1_order}", out_item1: "{customer1_item1}", out_item2: "{customer1_item2}", out_item3: "{customer1_item3}"}}
                   - {node: AlwaysSuccess}
-              - {macro: serve_order, args: {slot: "customer1"}}
           - group: Sequence
             steps:
               - {node: Speak, ports: {text: "I could not finish that order, I am sorry."}}
@@ -1531,7 +1530,6 @@ macros:
                 steps:
                   - {node: ExtractOrder, ports: {text: "{customer2_order}", out_item1: "{customer2_item1}", out_item2: "{customer2_item2}", out_item3: "{customer2_item3}"}}
                   - {node: AlwaysSuccess}
-              - {macro: serve_order, args: {slot: "customer2"}}
           - group: Sequence
             steps:
               - {node: Speak, ports: {text: "I could not finish that order, I am sorry."}}
