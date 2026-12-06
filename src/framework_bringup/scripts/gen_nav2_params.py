@@ -24,6 +24,9 @@ HEADER = """\
 # sensors.launch.py with depth_scan:=true (RealSense -> depthimage_to_laserscan -> /depth_scan).
 """
 
+# Kobuki circle (r 0.18), the folded arm 0.30 m ahead (12 cm beyond the circle; half-width 0.10 is an assumption), the laptop behind (tangent to the circle at y=+-0.18, rear edge x=-0.23)
+FOOTPRINT = '[[0.00, -0.18], [0.07, -0.17], [0.30, -0.10], [0.30, 0.10], [0.07, 0.17], [0.00, 0.18], [-0.23, 0.18], [-0.23, -0.18]]'
+
 
 def patch(p):
     p = copy.deepcopy(p)
@@ -63,7 +66,7 @@ def patch(p):
         'simulate_ahead_time': 1.0,
         'rotate_to_goal_heading': False,
         # --- RegulatedPurePursuit (nested under the shim) ---
-        'desired_linear_vel': 0.25,
+        'desired_linear_vel': 0.40,
         'lookahead_dist': 0.5,
         'min_lookahead_dist': 0.3,
         'max_lookahead_dist': 0.9,
@@ -78,7 +81,7 @@ def patch(p):
         'regulated_linear_scaling_min_radius': 0.6,
         'regulated_linear_scaling_min_speed': 0.1,
         'use_cost_regulated_linear_velocity_scaling': True,
-        'cost_scaling_dist': 0.5,
+        'cost_scaling_dist': 0.45,
         'cost_scaling_gain': 1.0,
         'allow_reversing': False,
         'use_rotate_to_heading': True,
@@ -88,7 +91,7 @@ def patch(p):
 
     # 5. conservative speeds (the mux clamps again at max_linear/max_angular)
     v = p['velocity_smoother']['ros__parameters']
-    v.update(max_velocity=[0.3, 0.0, 1.0], min_velocity=[-0.15, 0.0, -1.0],
+    v.update(max_velocity=[0.4, 0.0, 1.0], min_velocity=[-0.15, 0.0, -1.0],
              max_accel=[1.0, 0.0, 2.5], max_decel=[-1.0, 0.0, -2.5], odom_topic='odom')
 
     # 6. costmaps: circle footprint, 2D obstacle layer (cheaper than voxel), optional depth scan
@@ -97,18 +100,18 @@ def patch(p):
             'obstacle_max_range': 3.0, 'obstacle_min_range': 0.0}
     depth = dict(scan, topic='/depth_scan', raytrace_max_range=3.0, obstacle_max_range=2.5)
     lc = p['local_costmap']['local_costmap']['ros__parameters']
-    lc.update(robot_radius=0.18, plugins=['obstacle_layer', 'inflation_layer'])
+    lc.update(footprint=FOOTPRINT, plugins=['obstacle_layer', 'inflation_layer'])
     lc.pop('voxel_layer', None)
     lc['obstacle_layer'] = {'plugin': 'nav2_costmap_2d::ObstacleLayer', 'enabled': True,
                             'observation_sources': 'scan', 'scan': dict(scan),
                             'depth_scan': dict(depth)}
-    lc['inflation_layer'].update(cost_scaling_factor=3.0, inflation_radius=0.45)
+    lc['inflation_layer'].update(cost_scaling_factor=4.0, inflation_radius=0.45)
     gc = p['global_costmap']['global_costmap']['ros__parameters']
-    gc.update(robot_radius=0.18)
+    gc.update(footprint=FOOTPRINT)
     gc['obstacle_layer'] = {'plugin': 'nav2_costmap_2d::ObstacleLayer', 'enabled': True,
                             'observation_sources': 'scan', 'scan': dict(scan),
                             'depth_scan': dict(depth)}
-    gc['inflation_layer'].update(cost_scaling_factor=3.0, inflation_radius=0.45)
+    gc['inflation_layer'].update(cost_scaling_factor=4.0, inflation_radius=0.45)
 
     # 7. planner: do not plan through unknown space (flip to true when exploring)
     p['planner_server']['ros__parameters']['GridBased']['allow_unknown'] = False
