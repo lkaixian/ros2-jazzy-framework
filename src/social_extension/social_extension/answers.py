@@ -69,6 +69,33 @@ def extract_name(text, names=(), strict=False, snap=True):
     return (snap_word(cand, [n.lower() for n in names]) if snap else '') or ('' if strict else cand)
 
 
+# FIXED by the rules of the task (final, not configurable): the robot never answers or repeats an interest that is not one of these.
+INTERESTS = ('gardening', 'science fiction', 'cooking', 'hiking', 'photography', 'classical music', 'board games', 'football')
+
+
+def extract_interest(text):
+    """'I like hiking.' -> 'hiking': the listed interest named in the answer (a near miss of the whole answer snaps to one); '' for anything else."""
+    t = ' '.join(_clean(text).split())
+    for x in sorted(INTERESTS, key=len, reverse=True):
+        if re.search(rf'\b{re.escape(x)}\b', t):
+            return x
+    return snap_word(t, INTERESTS) if t else ''
+
+
+def common_interest(people):
+    """people: [(name, interest)]; the first interest two or more of them share, as a sentence ('Maya and Nina both like hiking.', 'A, B and C all like hiking.'), '' when none."""
+    for _, interest in people:
+        names = [n for n, i in people if interest and i == interest and n]
+        if len(names) >= 2:
+            who = names[0] if len(names) == 1 else ', '.join(names[:-1]) + ' and ' + names[-1]
+            return f"{who} {'both' if len(names) == 2 else 'all'} like {interest}."
+    return ''
+
+
+# FINAL drink names (param/vocab.yaml drinks) and how guests say the old detector classes: jasmine green tea is green tea, coffee is kopi-o, juice is mix juice, cola is coke.
+DRINK_ALIASES = {'jasmine green tea': 'green tea', 'jasmine tea': 'green tea', 'black coffee': 'kopi-o', 'coffee': 'kopi-o', 'kopi o': 'kopi-o', 'kopi oh': 'kopi-o', 'kopi ou': 'kopi-o', 'kopio': 'kopi-o', 'copy o': 'kopi-o', 'copy oh': 'kopi-o', 'copy ou': 'kopi-o', 'coffee o': 'kopi-o', 'coffee oh': 'kopi-o', 'kopi': 'kopi-o', 'juice': 'mix juice', 'coca cola': 'coke', 'cola': 'coke'}
+
+
 def extract_drink(text, drinks=(), snap=True):
     """'I like orange juice please.' -> 'orange juice'; '' if no drink phrase; a short bare phrase counts as the drink.
     With a `drinks` list a near miss is snapped to it ('orange juse' -> 'orange juice'); a phrase that is not on it is kept as heard."""
@@ -76,6 +103,9 @@ def extract_drink(text, drinks=(), snap=True):
     for x in sorted((x.lower() for x in drinks), key=len, reverse=True):      # a listed drink named anywhere in the sentence wins ('i like to drink milk' -> milk)
         if re.search(rf'\b{re.escape(x)}\b', t):
             return x
+    for a, canon in sorted(DRINK_ALIASES.items(), key=lambda kv: -len(kv[0])):      # another way to say a listed drink
+        if canon in [x.lower() for x in drinks] and re.search(rf'\b{re.escape(a)}\b', t):
+            return canon
     d = _extract_drink(text)
     return (snap_word(d, [x.lower() for x in drinks]) or d) if d and drinks and snap else d
 
