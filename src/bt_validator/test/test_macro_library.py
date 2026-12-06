@@ -39,7 +39,7 @@ def test_macros_only_name_places_that_exist():
     places = set(yaml.safe_load(open(os.path.join(PARAM, 'places.yaml')))['places'])
     for name, m in LIB.items():
         for v in m['example_args'].values():
-            if name in ('go_to_place', 'patrol', 'go_and_say') and v.endswith('room') or v == 'door':
+            if name in ('go_to_place', 'patrol', 'go_and_say') and v.endswith('room') or v == 'receptionist_wait':
                 assert v in places, f'{name} example uses unknown place {v}'
 
 
