@@ -37,6 +37,25 @@ def anyone_sitting(persons, min_conf=0.5):
                and posture(list(zip(p.keypoints_x, p.keypoints_y, p.keypoints_conf))) == 'sitting' for p in persons)
 
 
+def seated_ids(seats, people, min_conf=0.4):
+    """Ids of the people sitting on a chair / couch / bench, best overlap first: the person's box overlaps the seat's box and reaches low into it (same test as
+    free_spots) and the keypoints do not say standing. seats: [(label, (x1, y1, x2, y2), conf)]; people: [(id, (x1, y1, x2, y2), posture or None)]."""
+    hits = []
+    for pid, (px1, py1, px2, py2), pose in people:
+        if pose == 'standing':
+            continue
+        best = 0.0
+        for label, (x1, y1, x2, y2), conf in seats:
+            if conf < min_conf or label not in ('chair', 'couch', 'bench'):
+                continue
+            ov = min(x2, px2) - max(x1, px1)
+            if ov > 0.15 * (px2 - px1) and py2 > y1 + 0.3 * max(1.0, y2 - y1) and py1 < y2:
+                best = max(best, ov / max(1.0, px2 - px1))
+        if best:
+            hits.append((best, pid))
+    return [pid for _, pid in sorted(hits, reverse=True)]
+
+
 class Known:
     """What is known about one person id."""
 
@@ -65,6 +84,7 @@ def _inside(x, y, box):
 class PeopleBook:
     def __init__(self, keep_sec=900.0):
         self.keep, self.people = keep_sec, {}
+        self.host_id = None      # the person sitting in the living room (seated_ids): a guest may share the host's name, so the host is not found by name
 
     def update(self, persons, faces, now, width, height, fw=0, fh=0, pose=None, hfov_deg=69.0):
         """persons: PersonArray.persons; faces: FaceArray.faces (their coordinates are in fw x fh pixels, the persons' in width x height). pose = the robot's (x, y, yaw)
@@ -129,13 +149,16 @@ class PeopleBook:
         for k in self.people.values():
             b = self.bearing(k, pose, now, width, hfov_deg)
             if b is not None and now - k.seen <= max_age:
-                out[k.name.lower() if k.name else f'#{k.id}'] = {'rad': round(b[0], 3), 'age': round(now - k.seen, 2), 'direct': b[1]}
+                out['host' if k.id == self.host_id else k.name.lower() if k.name else f'#{k.id}'] = {'rad': round(b[0], 3), 'age': round(now - k.seen, 2), 'direct': b[1]}
         near = self.nearest(now)
         if near is not None:
             b = self.bearing(near, pose, now, width, hfov_deg)
             if b is not None:
                 out['nearest'] = {'rad': round(b[0], 3), 'age': round(now - near.seen, 2), 'direct': b[1]}
         return out
+
+    def host(self):
+        return self.people.get(self.host_id)
 
     def by_name(self, name):
         for k in self.people.values():
@@ -203,16 +226,22 @@ def location_phrase(box, objects, sitting=None):
     return f'{sitting + " " if sitting else ""}next to the {best[1]}'.strip() if best else ''
 
 
-def pointed_object(kps, objects, labels=BAGS, min_conf=0.4, max_angle=30.0):
-    """The object (label, box) the extended arm points at: the ray from the elbow through the wrist, compared with the direction from the wrist to each
-    candidate's centre; the smallest angle under max_angle degrees wins. kps: [(x, y, conf)]; objects: [(label, box)]. None when no arm is out or none lines up."""
+def pointing_arm(kps, min_conf=0.4):
+    """(shoulder, elbow, wrist) of the arm held out furthest from its shoulder, each (x, y), or None when no arm has all three points. kps: [(x, y, conf)] COCO-17."""
     arms = []
     for sh, el, wr in ((5, 7, 9), (6, 8, 10)):
         if max(sh, el, wr) < len(kps) and all(kps[i][2] >= min_conf for i in (sh, el, wr)):
-            arms.append((math.hypot(kps[wr][0] - kps[sh][0], kps[wr][1] - kps[sh][1]), kps[el], kps[wr]))
-    if not arms:
+            arms.append((math.hypot(kps[wr][0] - kps[sh][0], kps[wr][1] - kps[sh][1]), kps[sh][:2], kps[el][:2], kps[wr][:2]))
+    return max(arms, key=lambda a: a[0])[1:] if arms else None
+
+
+def pointed_object(kps, objects, labels=BAGS, min_conf=0.4, max_angle=30.0, diag=None):
+    """The object (label, box) the extended arm points at: the ray from the elbow through the wrist, compared with the direction from the wrist to each
+    candidate's centre; the smallest angle under max_angle degrees wins (`diag`, a list, receives every candidate's angle: for the 'why not' message). kps: [(x, y, conf)]; objects: [(label, box)]. None when no arm is out or none lines up."""
+    arm = pointing_arm(kps, min_conf)
+    if arm is None:
         return None
-    _, e, w = max(arms, key=lambda a: a[0])            # the arm held out furthest from the shoulder
+    _, e, w = arm
     ray = (w[0] - e[0], w[1] - e[1])
     if math.hypot(*ray) < 1e-6:
         return None
@@ -225,6 +254,8 @@ def pointed_object(kps, objects, labels=BAGS, min_conf=0.4, max_angle=30.0):
         if n < 1e-6:
             continue
         ang = math.degrees(math.acos(max(-1.0, min(1.0, (ray[0] * v[0] + ray[1] * v[1]) / (math.hypot(*ray) * n)))))
+        if diag is not None:
+            diag.append(ang)
         if ang <= max_angle and (best is None or ang < best[0]):
             best = (ang, (label, (x1, y1, x2, y2)))
     return best[1] if best else None
@@ -264,6 +295,26 @@ def free_spots(seats, people, min_conf=0.4, chair_covered=0.25, slot_fraction=0.
             if covered <= chair_covered:
                 out.append((label, (x1 + x2) / 2, w, False, (x1, y1, x2, y2)))
     return sorted(out, key=lambda s: (-s[2], s[1]))
+
+
+def drink_place(label, found):
+    """Where a drink stands among the others, as words: which one from the left ('the second from the left') and what is beside it: ', between the A and the B' when
+    drinks are on both sides, ', next to the A' (the nearest one) at an end of the row; '' when it is alone.
+    found: [(label, x centre)] one per drink in view."""
+    xs = dict(found)
+    if label not in xs or len(xs) < 2:
+        return ''
+    name = lambda l: l.replace('_', ' ')
+    order = sorted(xs, key=xs.get)
+    n = order.index(label)
+    nth = ('first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth')[n] if n < 10 else f'number {n + 1}'
+    left = order[n - 1] if n > 0 else None
+    right = order[n + 1] if n + 1 < len(order) else None
+    if left and right:
+        beside = f'between the {name(left)} and the {name(right)}'
+    else:
+        beside = f'next to the {name(left or right)}'
+    return f'the {nth} from the left, {beside}'
 
 
 def dominant_colour(bgr):
@@ -306,6 +357,16 @@ def abs_yaw(yaw, cx, width, hfov_deg):
 def turn_to(target, yaw):
     """Shortest signed turn (+ = left) from heading yaw to heading target."""
     return (target - yaw + math.pi) % (2 * math.pi) - math.pi
+
+
+def seat_distance(scan, radians, half_width=0.1, yaw_offset=0.0, rmin=0.25):
+    """Metres to the nearest lidar return in the direction of a seat (radians in the robot frame, + = left): the chair legs, or whatever stands in front of it.
+    None = no scan, or nothing returned there (the chair is beyond the lidar's range). yaw_offset = the lidar's yaw on the base (extensions.yaml scan_yaw_offset).
+    shortcut: a person or table between the robot and the chair makes it look nearer; upgrade with the depth image at the seat's box."""
+    if scan is None:
+        return None
+    from bt_common.obstacle import min_range_in_sector
+    return min_range_in_sector(scan.ranges, scan.angle_min, scan.angle_increment, radians - yaw_offset, half_width, max(scan.range_min, rmin), scan.range_max or 12.0)
 
 
 def remember_seat(mem, label, heading, tol=0.35):

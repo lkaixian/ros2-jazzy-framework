@@ -90,3 +90,30 @@ def test_a_stop_word_while_the_operator_walks_is_reported_for_confirmation_not_o
     assert g.check(1, 1.8, ask=True) == 'moving' and g.check(1, 1.9, ask=True) == ''
     g.heard('stop', 2.0)
     assert g.check(1, 2.0) == '' and g.ignored == 1                  # without ask it stays ignored
+
+
+def test_a_standing_operator_who_says_nothing_is_asked_once_in_a_while_but_a_walking_one_never():
+    g = StopGate(words=['stop'], ask_after=4.0, ask_every=20.0)
+    walk(g, 1, 0.0, 6.0, speed=0.8)
+    assert g.check(1, 6.0, ask=True) == ''                                       # walking: nothing to ask
+    walk(g, 1, 6.0, 10.5, speed=0.0)
+    assert g.check(1, 10.5) == ''                                                # without ask=True it stays quiet
+    assert g.check(1, 10.5, ask=True) == 'unsure'
+    assert g.check(1, 10.6, ask=True) == ''                                      # not again for ask_every
+    g.heard('stop', 10.7)
+    assert g.check(1, 10.7, ask=True) == 'voice'                                 # a real stop still wins
+
+
+def test_ask_only_the_operator_standing_still_for_3s_makes_the_robot_ask_then_5s_cooldown():
+    g = StopGate(words=[], ask_after=3.0, ask_every=5.0)
+    g.sign = 'off'
+    walk(g, 1, 0, 4, 0.5)
+    assert g.check(1, 4, ask=True) == ''                     # still walking: no question
+    walk(g, 1, 4, 8, 0.0)
+    g.heard('stop', 8)                                       # a spoken stop is no order
+    assert g.check(1, 8, ask=True) == 'unsure'               # still for 3 s: ask
+    g.asked_t = 8                                            # the answer was no: the node restarts the cooldown
+    walk(g, 1, 8, 12, 0.0)
+    assert g.check(1, 12, ask=True) == ''                    # 4 s later: cooling down
+    walk(g, 1, 12, 14, 0.0)
+    assert g.check(1, 14, ask=True) == 'unsure'

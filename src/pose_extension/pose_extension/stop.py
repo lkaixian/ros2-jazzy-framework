@@ -27,9 +27,10 @@ def hand_raised(kps, min_conf=0.4):
 
 
 class StopGate:
-    def __init__(self, words=('stop',), still_sec=1.5, still_m=0.3, sign_sec=1.0, voice_window=2.0, grace=0.6):
+    def __init__(self, words=('stop',), still_sec=1.5, still_m=0.3, sign_sec=1.0, voice_window=2.0, grace=0.6, ask_after=0.0, ask_every=20.0):
         self.words, self.still_sec, self.still_m, self.sign_sec, self.voice_window, self.grace = list(words), still_sec, still_m, sign_sec, voice_window, grace
         self.pos, self.raised, self.voice_t, self.ignored = {}, {}, None, 0
+        self.ask_after, self.ask_every, self.asked_t = ask_after, ask_every, -1e9      # ask_after 0 = never ask "have we arrived?"
         self.five, self.five_last = {}, {}      # when five extended fingers were first seen in a row, and last seen
         self.sign = 'raised'                    # 'five' | 'raised' | 'off': what counts as the hand sign
 
@@ -39,7 +40,7 @@ class StopGate:
         if pos is not None:
             h = self.pos.setdefault(pid, deque())
             h.append((now, pos[0], pos[1]))
-            while h and now - h[0][0] > 2 * self.still_sec + 1.0:
+            while h and now - h[0][0] > max(2 * self.still_sec, self.ask_after) + 1.0:
                 h.popleft()
         if kps and hand_raised(kps):
             self.raised.setdefault(pid, now)
@@ -56,16 +57,17 @@ class StopGate:
         if any(re.search(rf'\b{re.escape(w.strip().lower())}\b', t) for w in self.words if w.strip()):
             self.voice_t = now
 
-    def still(self, pid, now):
-        """True when the person's position over the last `still_sec` stayed within `still_m`; False when it moved or there is not enough history."""
-        h = [p for p in self.pos.get(pid, ()) if now - p[0] <= self.still_sec]
-        if len(h) < 3 or now - h[0][0] < 0.7 * self.still_sec:
+    def still(self, pid, now, sec=None):
+        """True when the person's position over the last `sec` (default `still_sec`) stayed within `still_m`; False when it moved or there is not enough history."""
+        sec = sec or self.still_sec
+        h = [p for p in self.pos.get(pid, ()) if now - p[0] <= sec]
+        if len(h) < 3 or now - h[0][0] < 0.7 * sec:
             return False
         xs, ys = [p[1] for p in h], [p[2] for p in h]
         return math.hypot(max(xs) - min(xs), max(ys) - min(ys)) <= self.still_m
 
     def check(self, pid, now, ask=False):
-        """'voice', 'sign', 'moving' (ask=True only: the stop word came while the operator walks: the caller asks "are you sure?") or '' (keep going).
+        """'voice', 'sign', 'moving' (ask=True only: the stop word came while the operator walks: the caller asks "are you sure?"), 'unsure' (ask=True and ask_after set: the operator has stood still that long without a signal: the caller asks "have we arrived?") or '' (keep going).
         pid = the tracked operator (None = unknown)."""
         heard = self.voice_t is not None and now - self.voice_t <= self.voice_window
         if heard and (pid is None or self.still(pid, now)):
@@ -79,4 +81,7 @@ class StopGate:
         since = {'five': self.five, 'raised': self.raised}.get(self.sign, {}).get(pid)
         if pid is not None and since is not None and now - since >= self.sign_sec and self.still(pid, now):
             return 'sign'
+        if ask and self.ask_after and pid is not None and now - self.asked_t >= self.ask_every and self.still(pid, now, self.ask_after):
+            self.asked_t = now
+            return 'unsure'      # standing still for a while but said nothing: the caller asks "have we arrived?"
         return ''

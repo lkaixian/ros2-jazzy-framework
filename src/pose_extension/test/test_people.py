@@ -199,3 +199,47 @@ def test_only_the_agreed_features_are_said_in_that_order_and_unseen_ones_skipped
     assert vlm.sentence(a, ['glasses', 'top'], limit=1) == 'wearing glasses'
     assert vlm.sentence(dict(a, glasses='', accessories=''), ['glasses', 'accessories', 'bottom']) == 'black trousers'
     assert vlm.sentence({}, ['top']) == ''
+
+
+def test_a_miss_reports_how_far_off_the_closest_bag_was():
+    k = kps(l_sh=(300, 200), l_el=(250, 205), l_wr=(200, 210))
+    right = ('handbag', (500, 180, 600, 260))
+    angles = []
+    assert pointed_object(k, [right], diag=angles) is None
+    assert len(angles) == 1 and angles[0] > 30
+
+
+def test_the_host_is_the_one_sitting_on_a_seat_not_the_guest_who_shares_the_name():
+    seats = [('couch', (100, 100, 300, 300), 0.9)]
+    sitting, standing = (1, (120, 120, 200, 290), 'sitting'), (2, (210, 40, 260, 300), 'standing')
+    assert people.seated_ids(seats, [standing, sitting]) == [1]
+    assert people.seated_ids(seats, [(3, (400, 100, 480, 300), None)]) == []             # beside the couch
+    assert people.seated_ids([('person', (0, 0, 640, 480), 0.9)], [sitting]) == []       # only chair / couch / bench count
+    b = PeopleBook()
+    b.update([person(1, 'red'), person(2, 'blue')], [], 0.0, 640, 480)
+    b.people[1].name = b.people[2].name = 'issac'
+    b.host_id = 1
+    assert set(b.bearings(None, 0.0, 640)) >= {'host', 'issac'} and b.host().id == 1       # 'issac' stays the guest
+
+
+def test_a_drink_is_said_to_stand_between_two_others_or_next_to_one_at_the_end_of_the_row():
+    row = [('coke', 100), ('latte', 300), ('orange_juice', 500)]
+    assert people.drink_place('latte', row) == 'the second from the left, between the coke and the orange juice'
+    assert people.drink_place('coke', row) == 'the first from the left, next to the latte'
+    assert people.drink_place('orange_juice', row) == 'the third from the left, next to the latte'
+    assert people.drink_place('coke', [('coke', 100)]) == '' and people.drink_place('tea', row) == ''
+
+
+def test_a_seat_is_only_as_far_as_the_lidar_return_in_its_direction_and_nothing_returned_is_far():
+    from types import SimpleNamespace as NS
+    n = 360
+    ranges = [4.0] * n                                     # a far wall everywhere ...
+    for i in range(170, 190):                              # ... and a chair leg return at 1.0 m straight behind the lidar's zero (angle 0 = beam 180)
+        ranges[i] = 1.0
+    scan = NS(ranges=ranges, angle_min=-3.14159, angle_increment=2 * 3.14159 / n, range_min=0.15, range_max=12.0)
+    assert abs(people.seat_distance(scan, 0.0, 0.1) - 1.0) < 1e-6                    # lidar yaw 0: the near return is straight ahead
+    assert people.seat_distance(scan, 1.0, 0.1) == 4.0                                  # 1 rad to the left: only the far wall
+    assert abs(people.seat_distance(scan, 3.14159, 0.1, yaw_offset=3.14159) - 1.0) < 1e-6   # a backwards lidar: robot ahead is lidar angle 0 - pi
+    assert people.seat_distance(None, 0.0) is None
+    far = NS(ranges=[float('inf')] * n, angle_min=-3.14159, angle_increment=2 * 3.14159 / n, range_min=0.15, range_max=12.0)
+    assert people.seat_distance(far, 0.0, 0.1) is None                                  # nothing returned: beyond the lidar, so not in the room

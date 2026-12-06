@@ -1,6 +1,7 @@
 import json
 import math
 import os
+import re
 import threading
 import time
 
@@ -16,14 +17,15 @@ from object_detection_msgr.msg import ObjectArray
 from person_detection_msgr.msg import PersonArray
 from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import Image, LaserScan
-from std_msgs.msg import Int32, String
+from std_msgs.msg import Bool, Int32, String
 
 from pose_extension import attributes, gestures
 from pose_extension import change, people, vlm
+from pose_extension.pointing_view import draw_pointing
 from pose_extension.genderage import face_square, GenderAge, vote
 from pose_extension.hands import five_fingers, HandModel
 from pose_extension.stop import hand_raised, StopGate
-from pose_extension.people import abs_yaw, BAGS, remember_seat, seat_order, turn_to, dominant_colour, free_spots, prefer_near, location_phrase, PeopleBook, pointed_object, unique_description
+from pose_extension.people import seat_distance, abs_yaw, BAGS, remember_seat, seat_order, turn_to, dominant_colour, free_spots, posture, seated_ids, prefer_near, location_phrase, PeopleBook, pointed_object, unique_description
 from pose_extension.categories import load_table, pick_next
 
 
@@ -72,7 +74,7 @@ class PoseExtension(ExtensionExecutor):
         for k, v in dict(persons_topic='persons', objects_topic='objects', window_sec=1.5, max_age_sec=0.7,
                          faces_topic='faces', image_topic='/camera/image_raw', face_parsing_model='',
                          min_face_px=attributes.MIN_FACE_PX, candidates_topic='/arm_eye/objects', categories_file='', hfov_deg=69.0, scan_topic='scan', genderage_model='', odom_topic='odom', vlm_url='http://127.0.0.1:8080', vlm_timeout_sec=120.0, describe_features='', describe_max=0,
-                         arm_image_topic='/arm_cam/rgb/image_raw', arm_image_rotate=180, vlm_warmup=True).items():
+                         arm_image_topic='/arm_cam/rgb/image_raw', arm_image_rotate=180, vlm_warmup=True, drinks_topic='', seat_max_m=0.0, scan_yaw_offset=0.0).items():
             self.declare_parameter(k, v)
         if self.get_parameter('vlm_warmup').value:      # the first image request to llama-server took 14 s (it prepares the vision encoder on first use): do it now, in the background, so the first real look is fast
             threading.Thread(target=self._warm_vlm, daemon=True).start()
@@ -84,6 +86,9 @@ class PoseExtension(ExtensionExecutor):
         self.create_subscription(ObjectArray, self.get_parameter('objects_topic').value,
                                  lambda m: self.last.__setitem__('objects', (time.monotonic(), m)), 10)
         self._objcat, self._last_obj = None, ''
+        if self.get_parameter('drinks_topic').value:      # the drinks detector (models/drinks.pt, tools/start.sh): LocateDrink reads its boxes, else asks the vision model
+            self.create_subscription(ObjectArray, self.get_parameter('drinks_topic').value,
+                                     lambda m: self.last.__setitem__('drinks', (time.monotonic(), m)), 10)
         self.create_subscription(ObjectArray, self.get_parameter('candidates_topic').value,
                                  lambda m: self.last.__setitem__('arm_objects', (time.monotonic(), m)), 10)
         self.parser = attributes.FaceParser(self.get_parameter('face_parsing_model').value)
@@ -94,6 +99,8 @@ class PoseExtension(ExtensionExecutor):
         self.hands, self.hand_t = HandModel(), 0.0      # five-finger check on the operator's raised hand (models/hand/*.onnx; without them a raised hand is enough)
         self.create_subscription(Odometry, self.get_parameter('odom_topic').value, self._on_odom, 10)
         self.create_subscription(Transcript, 'stt/transcript', lambda m: m.is_final and self.gate.heard(m.text, time.monotonic()), 10)
+        self.board = (0.0, False)      # (time, True) from board_guard_node: a yellow board is in the RealSense picture
+        self.create_subscription(Bool, 'safety/board_stop', lambda m: setattr(self, 'board', (time.monotonic(), m.data)), 5)
         self.create_subscription(Int32, 'follow/operator', lambda m: setattr(self, 'operator_id', m.data),
                                  QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.create_subscription(FaceArray, self.get_parameter('faces_topic').value,
@@ -110,9 +117,11 @@ class PoseExtension(ExtensionExecutor):
                          'CountObjects': self._count_objects, 'FindExtremeObject': self._extreme_object, 'FindFreeSeat': self._find_seat,
                          'DescribePerson': self._describe, 'DescribeAttributes': self._attributes, 'NextObject': self._next_object,
                          'FindPerson': self._find_person, 'DescribeUnique': self._describe_unique, 'DescribeLocation': self._describe_location,
-                         'PointedObject': self._pointed_object, 'EstimateGender': self._estimate_gender, 'WaitForStop': self._wait_stop,
-                         'DescribeWithVLM': self._describe_vlm, 'WaitForSit': self._wait_sit,
+                         'PointedObject': self._pointed_object, 'EstimateGender': self._estimate_gender, 'WaitForStop': self._wait_stop, 'WaitForBoardClear': self._wait_board_clear,
+                         'DescribeWithVLM': self._describe_vlm, 'WaitForSit': self._wait_sit, 'WaitForPickup': self._wait_pickup,
                          'RememberSeats': self._remember_seats, 'NextSeat': self._next_seat}
+        self.pointing_pub = self.create_publisher(Image, 'pointing/image', 1)      # the pointing as the robot reads it (rviz: Pointing); drawn only while somebody watches
+        self.create_timer(0.2, self._pointing_view)
         self.seat_mem, self.host_heading = [], None      # seats seen while looking around: [(label, heading in the odom frame)]
 
     def _on_persons(self, m):
@@ -255,13 +264,18 @@ class PoseExtension(ExtensionExecutor):
         """Succeeds when the operator tells the robot to stop: the word "stop" (or one of the comma separated `words`) or a raised hand held up, and only while the
         operator being followed (follow/operator from FollowTarget) stands still. Anyone else's "stop", or one said while the operator walks, is ignored. Use in a
         Parallel next to FollowTarget. The hand sign is a raised hand, not counted fingers."""
-        self.gate.words = [w for w in port_str(ports, 'words', 'stop').split(',') if w.strip()]
-        sign = port_str(ports, 'sign', 'five' if self.hands.available else 'raised')
+        only = port_bool(ports, 'ask_only', False)      # the rules forbid telling the robot to stop: no word, no hand sign, only the operator standing still makes it ask
+        self.gate.words = [] if only else [w for w in port_str(ports, 'words', 'stop').split(',') if w.strip()]
+        sign = 'off' if only else port_str(ports, 'sign', 'five' if self.hands.available else 'raised')
         if sign not in ('five', 'raised', 'off'):
             return False, "sign must be 'five', 'raised' or 'off'"
         self.gate.sign = 'raised' if sign == 'five' and not self.hands.available else sign      # no hand models: a raised hand is enough
         self.gate.still_sec = port_float(ports, 'still_sec', 1.5, lo=0.5, hi=10.0)
         self.gate.voice_t = None
+        self.gate.ask_after = port_float(ports, 'ask_after_sec', 0.0, lo=0.0, hi=60.0)      # 0 = never ask
+        self.gate.ask_every = port_float(ports, 'ask_every_sec', 20.0, lo=0.0, hi=600.0)      # the cooldown between two questions
+        if 'ask_every_sec' in ports:
+            self.gate.asked_t = time.monotonic()      # this call starts after the last answer: the cooldown counts from there
         confirm = port_bool(ports, 'confirm', False)      # a stop word while the operator walks is reported (out_moving=yes) instead of ignored
         end = time.monotonic() + port_float(ports, 'timeout_ms', 900000.0, lo=1000.0, hi=3600000.0) / 1000.0
         while True:
@@ -269,13 +283,29 @@ class PoseExtension(ExtensionExecutor):
                 return False, 'cancelled'
             why = self.gate.check(self.operator_id, time.monotonic(), ask=confirm)
             if why == 'moving':
-                return True, 'the stop word came while the operator walks: ask them', {'out_moving': 'yes'}
+                return True, 'the stop word came while the operator walks: ask them', {'out_moving': 'yes', 'out_unsure': ''}
+            if why == 'unsure':
+                return True, 'the operator stands still but gave no signal: ask whether we have arrived', {'out_moving': '', 'out_unsure': 'yes'}
             if why:
                 if confirm:
-                    return True, f'stop ({"heard" if why == "voice" else "hand held up"}) while the operator stood still', {'out_moving': ''}
+                    return True, f'stop ({"heard" if why == "voice" else "hand held up"}) while the operator stood still', {'out_moving': '', 'out_unsure': ''}
                 return True, f'stop ({"heard" if why == "voice" else "hand held up"}) while the operator stood still'
             if time.monotonic() > end:
                 return False, 'timeout'
+            ctl.sleep(0.1)
+
+    def _wait_board_clear(self, ports, ctl):
+        """Succeeds at once when no yellow board is in view; while one is (board_guard_node: the mux holds the robot still), waits until it is taken away. Fails after timeout_ms.
+        A board message that stopped coming (the guard died) counts as gone: the mux ignores a silent guard the same way."""
+        end = time.monotonic() + port_float(ports, 'timeout_ms', 300000.0, lo=1000.0, hi=3600000.0) / 1000.0
+        while True:
+            t, up = self.board
+            if not (up and time.monotonic() - t < 1.0):
+                return True, 'no yellow board in view'
+            if ctl.cancelled:
+                return False, 'cancelled'
+            if time.monotonic() > end:
+                return False, 'the yellow board is still there'
             ctl.sleep(0.1)
 
     def _five_fingers(self, kp):
@@ -302,11 +332,27 @@ class PoseExtension(ExtensionExecutor):
         want = int(port_float(ports, 'track_id')) if ports.get('track_id') else None
         return self.book.people.get(want) if want is not None else self.book.nearest(time.monotonic())
 
+    def _host_known(self):
+        """The host: the first person seen sitting on a seat, then locked for the run (the host does not change; a guest who sits later is never taken for them).
+        Callers check how recently the returned person was seen; None while nobody has sat yet."""
+        if self.book.host_id is not None:
+            return self.book.host()
+        objs, pers = self._fresh('objects'), self._fresh('persons')
+        if objs is None or pers is None:
+            return None
+        seats = [(o.label, (o.x_min, o.y_min, o.x_max, o.y_max), o.confidence) for o in objs.objects]
+        people = [(p.track_id, (p.x_min, p.y_min, p.x_max, p.y_max),
+                   posture(list(zip(p.keypoints_x, p.keypoints_y, p.keypoints_conf))) if len(p.keypoints_x) >= 15 else None)
+                  for p in pers.persons if p.track_id in self.book.people]
+        ids = seated_ids(seats, people)
+        self.book.host_id = ids[0] if ids else None
+        return self.book.host()
+
     def _find_person(self, ports, ctl):
         """The track id of the person remembered under a name (a face the gallery recognised), if they are in view now; then FollowTarget track_id
         (timeout only, no approach) turns the base to look at exactly that person."""
         name = port_str(ports, 'who')
-        k = self.book.by_name(name)
+        k = self._host_known() if name.lower() == 'host' else self.book.by_name(name)      # 'host' = the one sitting in the living room, whatever name a guest has
         if k is None or time.monotonic() - k.seen > port_float(ports, 'max_age_sec', 2.0, lo=0.1, hi=600.0):
             return False, f'{name} is not in view'
         return True, f'{name} is person {k.id}', {'out_track_id': str(k.id)}
@@ -332,6 +378,33 @@ class PoseExtension(ExtensionExecutor):
         text = location_phrase(k.box, things, k.features().get('posture'))
         return (True, text, {'out_text': text, 'out_track_id': str(k.id)}) if text else (False, 'nothing near enough to name')
 
+    def _pointing_view(self):
+        """Publish the camera picture with the pointing arm, its line and the bag boxes drawn on it, so a person pointing sees that it works."""
+        if self.pointing_pub.get_subscription_count() == 0:
+            return
+        pm, objs, img = self._fresh('persons'), self._fresh('objects'), self._fresh('image')
+        if pm is None or img is None:
+            return
+        from yolo11_common.base_node import bgr_to_image, image_to_bgr
+        frame = image_to_bgr(img)
+        fx, fy = frame.shape[1] / max(1, pm.image_width), frame.shape[0] / max(1, pm.image_height)
+        cands = [p for p in pm.persons if p.confidence >= 0.5 and len(p.keypoints_x) >= 11]
+        arm, hit, angles, boxes = None, None, [], []
+        if objs is not None:
+            sx, sy = pm.image_width / max(1, objs.image_width), pm.image_height / max(1, objs.image_height)
+            boxes = [(o.label, (o.x_min * sx, o.y_min * sy, o.x_max * sx, o.y_max * sy)) for o in objs.objects
+                     if o.confidence >= 0.3 and o.label in ('handle', 'paper_bag', *BAGS)]
+        if cands:
+            p = max(cands, key=lambda p: (p.x_max - p.x_min) * (p.y_max - p.y_min))
+            kps = list(zip(p.keypoints_x, p.keypoints_y, p.keypoints_conf))
+            arm = people.pointing_arm(kps)
+            hit = pointed_object(kps, boxes, ('handle', 'paper_bag', *BAGS), diag=angles)
+        scale = lambda pt: (pt[0] * fx, pt[1] * fy)      # noqa: E731
+        out = draw_pointing(frame, tuple(scale(q) for q in arm) if arm else None,
+                            [(lb, (b[0] * fx, b[1] * fy, b[2] * fx, b[3] * fy)) for lb, b in boxes],
+                            (hit[0], (hit[1][0] * fx, hit[1][1] * fy, hit[1][2] * fx, hit[1][3] * fy)) if hit else None, angles)
+        self.pointing_pub.publish(bgr_to_image(out, img.header))
+
     def _pointed_object(self, ports, ctl):
         """Which bag the nearest person is pointing at: the extended arm's ray against the bag boxes (backpack, handbag, suitcase)."""
         pm, objs = self._fresh('persons'), self._fresh('objects')
@@ -344,9 +417,12 @@ class PoseExtension(ExtensionExecutor):
         p = max(cands, key=lambda p: (p.x_max - p.x_min) * (p.y_max - p.y_min))
         sx, sy = pm.image_width / max(1, objs.image_width), pm.image_height / max(1, objs.image_height)
         things = [(o.label, (o.x_min * sx, o.y_min * sy, o.x_max * sx, o.y_max * sy)) for o in objs.objects if o.confidence >= 0.3]
-        hit = pointed_object(list(zip(p.keypoints_x, p.keypoints_y, p.keypoints_conf)), things, labels)
+        angles = []
+        hit = pointed_object(list(zip(p.keypoints_x, p.keypoints_y, p.keypoints_conf)), things, labels, diag=angles)
         if hit is None:
-            return False, 'no bag on the line of the pointing arm'
+            seen = ', '.join(sorted({o.label for o in objs.objects if o.confidence >= 0.3})) or 'nothing'
+            return False, ('no bag on the line of the pointing arm (' + (f'{len(angles)} bag box(es), closest {min(angles):.0f} deg off the arm, limit 30' if angles
+                           else f'no {"/".join(labels)} box seen with confidence 0.3; seen: {seen}') + ')')
         label, (x1, y1, x2, y2) = hit
         bearing = ((x1 + x2) / 2 - pm.image_width / 2) / (pm.image_width / 2)
         colour = ''
@@ -356,7 +432,8 @@ class PoseExtension(ExtensionExecutor):
             frame = image_to_bgr(img)
             fx, fy = frame.shape[1] / pm.image_width, frame.shape[0] / pm.image_height
             colour = dominant_colour(frame[max(0, int(y1 * fy)):int(y2 * fy), max(0, int(x1 * fx)):int(x2 * fx)])
-        place = seat_place(f'{colour} {label}' if colour else label, bearing)        # as the robot sees it: 'red backpack on my left'
+        said = 'paper bag' if label == 'handle' else label.replace('_', ' ')      # the speech says 'paper bag', not 'paper_bag' or 'handle'
+        place = seat_place(f'{colour} {said}' if colour else said, bearing)        # as the robot sees it: 'red backpack on my left'
         return True, f'pointing at the {place}', {'out_label': label, 'out_colour': colour, 'out_place': place, 'out_bbox': f'{x1:.0f},{y1:.0f},{x2:.0f},{y2:.0f}', 'out_bearing': f'{bearing:.2f}'}
 
     def _warm_vlm(self):
@@ -431,16 +508,20 @@ class PoseExtension(ExtensionExecutor):
         end = time.monotonic() + port_float(ports, 'timeout_ms', 600000.0, lo=1000.0, hi=1800000.0) / 1000.0
         frac, beams = port_float(ports, 'image_frac', 0.12, lo=0.01, hi=1.0), int(port_float(ports, 'scan_beams', 15, lo=3, hi=720))
         use = port_str(ports, 'source', 'both')
-        base_img, base_scan, hits, t0 = None, None, 0, time.monotonic()
+        base_img, base_scan, base_n, hits, t0 = None, None, 0, 0, time.monotonic()
         while time.monotonic() < end:
             if ctl.cancelled:
                 return False, 'cancelled'
             img, sc, how = self._fresh('image', 1.0), self._fresh('scan', 1.0), ''
+            pers = self._fresh('persons', 1.0)
+            n = sum(p.confidence >= 0.5 for p in pers.persons) if pers is not None else 0
             grey = cv2.resize(cv2.cvtColor(image_to_bgr(img), cv2.COLOR_BGR2GRAY), (80, 60), interpolation=cv2.INTER_AREA) if img is not None and use != 'lidar' else None
             if time.monotonic() - t0 < 1.5 or (base_img is None and base_scan is None):
-                base_img, base_scan = (grey if grey is not None else base_img), (list(sc.ranges) if sc is not None else base_scan)
+                base_img, base_scan, base_n = (grey if grey is not None else base_img), (list(sc.ranges) if sc is not None else base_scan), max(base_n, n)
             else:
-                if grey is not None and base_img is not None and change.picture_change(base_img, grey) > frac:
+                if n > base_n:      # somebody standing IN the opened doorway returns the same range as the closed door: the lidar sees no change, a new person in the picture is the guest
+                    how = 'person'
+                elif grey is not None and base_img is not None and change.picture_change(base_img, grey) > frac:
                     how = 'camera'
                 elif sc is not None and use != 'camera' and base_scan is not None and change.scan_change(base_scan, sc.ranges) >= beams:
                     how = 'lidar'
@@ -456,6 +537,23 @@ class PoseExtension(ExtensionExecutor):
         good to about a bottle width; upgrade with the detector's boxes if the drinks are objects it knows."""
         from yolo11_common.base_node import image_to_bgr
         item = port_str(ports, 'item', '')
+        gone = str(ports.get('absent', 'false')).lower() == 'true'
+        drinks = self._fresh('drinks')
+        if item and drinks is not None:      # the detector sees the whole frame at once: the most confident box labelled like the drink (orange juice -> orange_juice)
+            hits = [o for o in drinks.objects if o.label == re.sub(r'[\s-]+', '_', item.strip().lower())]
+            if gone:
+                return (True, f'{item} is gone') if not hits else (False, f'{item} is still there')
+            if not hits:
+                return False, f'no drink labelled {item} in view'
+            o = max(hits, key=lambda o: o.confidence)
+            x = (o.x_min + o.x_max) / 2 / max(1, drinks.image_width)
+            rad = (0.5 - x) * math.radians(self.get_parameter('hfov_deg').value)
+            best = {}      # the most confident box of each label: the drinks in a row, to say which ones it stands between
+            for d in drinks.objects:
+                if d.label not in best or d.confidence > best[d.label].confidence:
+                    best[d.label] = d
+            place = people.drink_place(o.label, [(l, (d.x_min + d.x_max) / 2) for l, d in best.items()])
+            return True, f'{item} at {x:.2f}', {'out_radians': f'{rad:.3f}', 'out_pos': f'{x:.2f}', 'out_place': place}
         img = self._fresh('image')
         if not item or img is None:
             return False, 'no drink name or no recent camera frame'
@@ -463,7 +561,7 @@ class PoseExtension(ExtensionExecutor):
             x = vlm.parse_locate(vlm.ask(self.get_parameter('vlm_url').value, image_to_bgr(img), port_float(ports, 'timeout_sec', 15.0, lo=3.0, hi=120.0), vlm.locate_prompt(item)))
         except RuntimeError as e:
             return False, str(e)
-        if str(ports.get('absent', 'false')).lower() == 'true':      # succeeds when it is GONE: the guest took it
+        if gone:      # succeeds when it is GONE: the guest took it
             return (True, f'{item} is gone') if x is None else (False, f'{item} is still there')
         if x is None:
             return False, f'no drink labelled {item} in view'
@@ -486,6 +584,30 @@ class PoseExtension(ExtensionExecutor):
                 return True, 'the guest is sitting'
             ctl.sleep(0.2)
         return False, 'nobody was seen sitting down'
+
+    def _wait_pickup(self, ports, ctl):
+        """Succeeds when nobody is in view for gone_sec (the customer bent down or stepped aside to take the order) and then someone is in view again for back_sec.
+        Only a FRESH empty person list counts as gone (a silent detector is not an empty room). Fails after timeout_ms (default 30 s)."""
+        end = time.monotonic() + port_float(ports, 'timeout_ms', 30000.0, lo=2000.0, hi=120000.0) / 1000.0
+        gone_sec = port_float(ports, 'gone_sec', 0.8, lo=0.3, hi=10.0)
+        back_sec = port_float(ports, 'back_sec', 0.5, lo=0.2, hi=10.0)
+        gone_since = back_since = None
+        while time.monotonic() < end:
+            if ctl.cancelled:
+                return False, 'cancelled'
+            m, now = self._fresh('persons'), time.monotonic()
+            if m is not None:
+                seen = bool(m.persons)
+                if gone_since is None or now - gone_since < gone_sec:   # still waiting for the person to leave the view
+                    gone_since = None if seen else (gone_since or now)
+                elif seen:                                              # gone long enough, now back
+                    back_since = back_since or now
+                    if now - back_since >= back_sec:
+                        return True, 'the person left the view and came back'
+                else:
+                    back_since = None
+            ctl.sleep(0.1)
+        return False, 'nobody left the view and came back'
 
     def _describe_arm(self, looks_n, ctl):
         """DescribeWithVLM source=arm: the whole picture of the arm camera (ArmLook has tilted it up at the guest), no detector box needed. The camera is mounted upside down
@@ -567,6 +689,18 @@ class PoseExtension(ExtensionExecutor):
     def _features(self):
         return [f.strip() for f in self.get_parameter('describe_features').value.split(',') if f.strip()]
 
+    def _seat_in_room(self, o, width):
+        """A seat counts only when the lidar sees something within seat_max_m in its direction: a chair at the far wall is not in this room. 0 = no limit; no scan = kept."""
+        limit = self.get_parameter('seat_max_m').value
+        sc = self._fresh('scan', 1.0)
+        if limit <= 0 or sc is None:
+            return True
+        w = max(1, width)
+        bearing = ((o.x_min + o.x_max) / 2 - w / 2) / (w / 2)
+        rad = -math.atan(bearing * math.tan(math.radians(self.get_parameter('hfov_deg').value) / 2.0))
+        d = seat_distance(sc, rad, 0.1, self.get_parameter('scan_yaw_offset').value)
+        return d is not None and d <= limit
+
     def _find_seat(self, ports, ctl):
         mc = port_float(ports, 'min_conf', 0.4, lo=0.0, hi=1.0)
         end = time.monotonic() + 2.0      # the detector can stall for a moment while the GPU is busy with the vision model: wait a little before saying nothing is seen
@@ -575,13 +709,14 @@ class PoseExtension(ExtensionExecutor):
         objs, pers = self._fresh('objects'), self._fresh('persons')
         if objs is None:
             return False, 'no recent object detections'
-        seats = [(o.label, (o.x_min, o.y_min, o.x_max, o.y_max), o.confidence) for o in objs.objects if o.label in ('chair', 'couch', 'bench')]
+        seats = [(o.label, (o.x_min, o.y_min, o.x_max, o.y_max), o.confidence) for o in objs.objects
+                 if o.label in ('chair', 'couch', 'bench') and self._seat_in_room(o, objs.image_width)]
         spots = free_spots(seats, [(p.x_min, p.y_min, p.x_max, p.y_max) for p in (pers.persons if pers else [])], min_conf=mc)
         if not spots:
             return False, 'no free seat in view'
         anchor, host = None, port_str(ports, 'host', '').strip()      # the host's box (seen in the last 3 s) is where the guest should sit next to
         if host:
-            k = self.book.by_name(host)
+            k = self._host_known() or self.book.by_name(host)
             if k is not None and k.box is not None and time.monotonic() - k.seen <= 3.0:
                 anchor = (k.box[0] + k.box[2]) / 2
         spots = prefer_near(spots, anchor)
@@ -601,10 +736,10 @@ class PoseExtension(ExtensionExecutor):
             return False, 'no recent object detections'
         mc, w, hf = port_float(ports, 'min_conf', 0.4, lo=0.0, hi=1.0), max(1, objs.image_width), self.get_parameter('hfov_deg').value
         for o in objs.objects:
-            if o.label in ('chair', 'couch', 'bench') and o.confidence >= mc:
+            if o.label in ('chair', 'couch', 'bench') and o.confidence >= mc and self._seat_in_room(o, w):
                 remember_seat(self.seat_mem, o.label, abs_yaw(self.odom[2], (o.x_min + o.x_max) / 2, w, hf))
         host = port_str(ports, 'host', '').strip()
-        k = self.book.by_name(host) if host else None
+        k = (self._host_known() or self.book.by_name(host)) if host else None
         if k is not None and k.box is not None and time.monotonic() - k.seen <= 3.0:
             self.host_heading = abs_yaw(self.odom[2], (k.box[0] + k.box[2]) / 2 * self._person_scale()[0], w, hf)
         return True, f'{len(self.seat_mem)} seats remembered'

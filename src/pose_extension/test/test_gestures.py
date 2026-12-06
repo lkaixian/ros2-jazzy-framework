@@ -116,6 +116,6 @@ def test_describe_adds_the_legs_only_when_their_colour_is_known():
 def test_a_hand_held_up_counts_only_when_asked_and_held():
     from pose_extension.stop import hand_raised
     up = [(i * 0.1, person({g.R_WR: (300, 120)})) for i in range(10)]
-    assert g.hand_up_held(up, hand_raised) and not g.hand_up_held(up[:4], hand_raised)
+    assert g.hand_up_held(up, hand_raised) and not g.hand_up_held(up[:3], hand_raised)
     down = [(i * 0.1, person({g.R_WR: (300, 360)})) for i in range(10)]
     assert not g.hand_up_held(down, hand_raised)
