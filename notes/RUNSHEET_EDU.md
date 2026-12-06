@@ -1,5 +1,8 @@
 # Run sheet: RoboCup@Home Education (Carry My Luggage, Find My Mates, Receptionist)
 
+
+> **Typed start (no speech delay):** once everything is up and stable, run `tools/go.sh` in a second terminal and type `go` + Enter. It starts the same plan as saying "start the task" (all three edu tasks); the spoken phrase still works.
+
 Commands only. Every block says WHO/WHERE it runs. Repo root = `~/ros2-jazzy-framework`. Every terminal starts with:
 ```bash
 cd ~/ros2-jazzy-framework && source env.sh && source ~/ros2_ws/install/setup.bash   # env.sh = system Python, ROS, install/, DDS config; ros2_ws = Kobuki + lidar drivers
@@ -75,7 +78,7 @@ python3 tools/edu/run_macro.py describe_person          # says what colour it se
 ```
 Enrol the HOST once (the host sits in front of the camera, face visible, 1.5-3 m; faces are stored in `faces/<name>.npy`, started from the repo root; delete stray files there, e.g. `faces/not.npy`, before a run):
 ```bash
-python3 tools/edu/run_macro.py enroll_host host=John    # use the host name announced for the test (Liam, Noah, ... any word works)
+python3 tools/edu/run_macro.py enroll_host host=John    # use the host name announced for the test (one of Adrian, Amara, Chloe, Elias, Issac, Julian, Maya, Mateo, Nina, Sofia)
 ```
 
 ## 5. Rehearsals: dry run first, then live. Same three steps for each task.
@@ -97,7 +100,7 @@ ros2 launch framework_bringup edu_mates.launch.py start_spec:='{"goal":"edu mate
 ```
 **Carry My Luggage**
 ```bash
-ros2 launch framework_bringup edu_luggage.launch.py            # dry run (add dry_run:=false for live; the bag handover needs the arm driver and live: true)
+ros2 launch framework_bringup edu_luggage.launch.py map:=$HOME/maps/receptionist.yaml initial_pose:=0.4,-0.4,-3.31 dry_run:=false rviz:=true          # dry run (add dry_run:=false for live; the bag handover needs the arm driver and live: true)
 # say "start the task"; point at a bag; hand it the handle (arm) or skip; say "follow me"; walk; stand still and say "stop" (or hold a hand up) at the car
 ```
 Arm (only for the bag handover or seat pointing; never while someone stands within reach):
@@ -106,7 +109,7 @@ tools/arm/arm_up.sh                                              # terminal C: C
 tools/arm/arm_eye.sh                                             # terminal D (OAK eye, only if used)
 # src/framework_bringup/param/extensions.yaml: arm_extension_node live: true  (false = it only plans and prints DRY:), and dry_run:=false for the launch
 # pointing speed: point_rate (default 0.08 rad/s, validated rate is 0.03): raise in steps 0.08 -> 0.12 -> 0.16 -> 0.2 (max 0.25) and watch for "joint tracking error"
-# live receptionist run, ONE command (e-stop reader, Kobuki, arm driver, launch; refuses a second e-stop reader): tools/start.sh task edu_reception --move --rviz --map ~/maps/roomtest_clean.yaml --pose 0.56,-2.63,1.52 --host John --drink milk --pron he
+# live receptionist run, ONE command (e-stop reader, Kobuki, arm driver, launch; refuses a second e-stop reader): tools/start.sh task edu_reception --move --rviz --map ~/maps/roomtest_clean.yaml --pose 0.56,-2.63,1.52 --host David --drink coke --pron he --interest photography
 # (before that: tools/stop_all.sh if anything is running). The older way, in separate terminals: tools/start.sh base, the launch with map:=$HOME/maps/<map>.yaml initial_pose:=x,y,yaw dry_run:=false, rviz2 -d $(ros2 pkg prefix nav2_bringup)/share/nav2_bringup/rviz/nav2_default_view.rviz
 # the arm points at the guest being introduced and at the host (enrolled face, else the nearest person) and at the free seat
 ```
