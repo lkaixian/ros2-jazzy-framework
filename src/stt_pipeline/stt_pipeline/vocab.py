@@ -39,6 +39,8 @@ def hint_prompt(phrases, names=(), drinks=()):
         parts.append(f'My name is {", ".join(n.capitalize() for n in names)}.')
     if drinks:
         parts.append(f'My favourite drink is {", ".join(drinks)}.')
+        if 'kopi-o' in drinks:      # Whisper writes the Malay word as 'copy oh' / 'coffee o' without a hint
+            parts.append('In Malaysia, kopi-o, kopi O or kopi-oh is black coffee.')
     return ' '.join(parts)
 
 
