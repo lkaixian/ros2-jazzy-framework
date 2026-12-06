@@ -140,10 +140,15 @@ arm_extension_node:         # guarded arm (src/arm_control): moves nothing while
     map_file: ''            # '' = the newest ~/arm_free_space*.npz (the baseline first)
     require_health: true    # live motion needs a recent, clean arm/health (fail closed)
     health_max_age_sec: 5.0
-    live: false             # true = really drive the arm (bt_executor dry_run:=false must also be set). Validate on hardware first.
+    live: false            # true = really drive the arm (bt_executor dry_run:=false must also be set). Validate on hardware first.
     rate: 0.03              # rad/s of the furthest joint: the speed the park was validated at
-    objects_topic: /arm_eye/objects
-    depth_topic: /arm_cam/stereo/image_raw
+    point_rate: 0.20        # LOCAL TEST: pointing only, nothing held; steps 0.08 -> 0.12 -> 0.16 -> 0.2 (max 0.25), back off if "joint tracking error" shows. Do not commit
+    look_pose: [-0.052, -2.12, 1.299, 0.449]   # LOCAL: taught 'lookup' (~/arm_points.yaml 2026-11-29 20:49). ArmLook: arm tilted up so the arm camera sees a standing guest's face; unset = ArmLook refuses. Do not commit
+    look_down_pose: [-0.014, -1.463, 1.529, 0.336]   # LOCAL: taught 'lookdown' (~/arm_points.yaml 2026-11-30 21:41): the arm camera sees the floor in front (ArmLook pose=down)
+    carry_pose: [-0.075, 0.031, 1.382, -1.867]   # taught 2026-12-04 09:25 (~/arm_points.yaml carry_pose); was [0.0] = not taught
+    present_pose: [-0.12, 0.247, 0.746, -1.491]   # taught 2026-12-04 09:27 (~/arm_points.yaml present_pose); was [0.0] = not taught
+    objects_topic: /arm_eye/objects                                      # eye-in-hand dry run 2026-12-05 (RealSense was /objects)
+    depth_topic: /arm_cam/stereo/image_raw                              # eye-in-hand dry run (RealSense was /camera/camera/aligned_depth_to_color/image_raw)
     # Where the pick finds the object. arm_eye = the OAK on the gripper (blind inside ~0.36 m). base_camera = the RealSense bolted next to the
     # arm base: set objects_topic: /objects, depth_topic: /camera/camera/aligned_depth_to_color/image_raw,
     # fixed_cam_info_topic: /camera/camera/aligned_depth_to_color/camera_info, target_source: base_camera. Its image must be upright and look
@@ -158,15 +163,17 @@ arm_extension_node:         # guarded arm (src/arm_control): moves nothing while
     track_give_up: 12
     track_max_sigma_m: 0.02
     scan_fov_rad: 0.5
-    target_source: arm_eye
-    fixed_cam_xyz: [0.0, -0.08, -0.02]   # RealSense lens in the arm frame (x fwd, y left, z up), m. HAND-ESTIMATED 2026-11-26, not ruler-checked
-    fixed_cam_info_topic: ''
+    target_source: arm_eye          # eye-in-hand dry run (was base_camera): do not commit
+    fixed_cam_xyz: [-0.08, 0.02, 0.30]   # RealSense lens in the arm frame (x fwd, y left, z up), m. HAND-ESTIMATED, not ruler-checked; x was 0.0 until the camera was found ~8 cm further back, y was -0.08, now +0.02 (a bit left of the arm axis); z was -0.02, now +0.30: the lens is ~30 cm above the arm base plane (2026-12-04)
+    fixed_cam_info_topic: /camera/camera/aligned_depth_to_color/camera_info   # LOCAL TEST (default '')
     base_to_arm_x: 0.16     # arm joint-1 axis ahead of the Kobuki centre (m, best effort): FaceObject turns the base about ITS centre
     face_max_turn_rad: 0.6  # FaceObject refuses a turn bigger than this (about 34 deg)
+    face_dead_band_rad: 0.12 # FaceObject: a turn smaller than this is not made (the Kobuki cannot turn a few degrees: RotateBy 0.065 rad hunted for 60 s and timed out, 2026-12-04); the arm's joint 1 covers the offset
+    reach_x_m: 0.30         # FaceObject: drive until the object is this far ahead of the arm base (m)
+    approach_max_m: 2.5     # FaceObject refuses an object further than this from the working distance (the plan then asks the host for help)
+    approach_step_m: 0.5    # one drive step toward the object; pick_bag looks again after each (closed loop)
     approach_m: 0.06
-    grasp_pitch_deg: -30.0  # finger angle above horizontal (negative = pointing down). Level fingers cannot reach the pre-grasp pose (approach_m
-                            # nearer the base) for an object ~0.2-0.26 m out at the arm's height; -20 or steeper can, -30 leaves margin on joint 4.
-                            # Made the first real pick work 2026-11-27 (empty plastic bottle, RealSense source).
+    grasp_pitch_deg: 0.0   # finger angle above horizontal (the bag pick in macros.yaml sets its own, +10). Was -30 as a LOCAL TEST: level fingers cannot reach the pre-grasp pose (6 cm nearer the base) for a bottle ~0.26 m out; -20 or steeper can
     grasp_depth_offset_m: 0.03   # ESTIMATE: front surface -> object middle
     workspace_min: [0.05, -0.4, -0.3]   # arm base frame, metres. ESTIMATE: the free-space map is the real limit
     workspace_max: [0.45, 0.4, 0.4]
