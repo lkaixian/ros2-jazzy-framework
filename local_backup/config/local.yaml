@@ -1,0 +1,31 @@
+stt_node:
+  ros__parameters:
+    model: /home/ubuntu/ros2-jazzy-framework/models/stt/models--deepdml--faster-whisper-large-v3-turbo-ct2/snapshots/4df90f75321148c3a29a9e2351b7ddf8f5b115a8
+    device: cuda
+    compute_type: int8_float16
+tts_node:
+  ros__parameters:
+    engine: kokoro
+    kokoro_model: /home/ubuntu/ros2-jazzy-framework/models/tts/kokoro/kokoro-v1.0.onnx
+    kokoro_voices: /home/ubuntu/ros2-jazzy-framework/models/tts/kokoro/voices-v1.0.bin
+    voice: af_heart
+llama_server:
+  ros__parameters:
+    hf_repo: ggml-org/gemma-4-E4B-it-GGUF:Q4_0
+# No webcam on the robot: the three detectors read the RealSense colour stream (sensors.launch.py starts it).
+# (raw_topic only exists in webcam mode, so person/face must read the RealSense topic themselves.)
+object_detection_node:
+  ros__parameters:
+    image_topic: /camera/camera/color/image_raw
+person_detection_node:
+  ros__parameters:
+    image_topic: /camera/camera/color/image_raw
+face_recognition_node:
+  ros__parameters:
+    image_topic: /camera/camera/color/image_raw
+arm_extension_node:
+  ros__parameters:
+    live: true
+pose_extension_node:       # the base camera frames for DescribeAttributes / DescribeWithVLM / LocateDrink's vision fallback: the RealSense (no webcam, so /camera/image_raw is empty)
+  ros__parameters:
+    image_topic: /camera/camera/color/image_raw
