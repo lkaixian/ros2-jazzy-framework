@@ -32,10 +32,18 @@ class TranscriptToTask(Node):
         self.spec_pub = self.create_publisher(String, 'bt/task_spec', 10)
         self.pub = self.create_publisher(String, 'bt/task', 10)
         self.create_subscription(Transcript, 'stt/transcript', self._on, 10)
+        self.create_subscription(String, 'bt/go', self._go, 10)      # typed start (tools/go.sh): no speech-to-text delay
         self.capturing = False    # set by WaitForTranscript: the next answer is data, not a task
         self.create_subscription(Bool, 'stt/capture', lambda m: setattr(self, 'capturing', m.data),
                                  QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                                             durability=DurabilityPolicy.TRANSIENT_LOCAL))
+
+    def _go(self, _):
+        if self.start is None or time.monotonic() - self.started_at < self.get_parameter('start_cooldown_sec').value:
+            return
+        self.started_at = time.monotonic()
+        self.get_logger().info('GO typed: starting the task')
+        self.spec_pub.publish(String(data=self.get_parameter('start_spec').value))
 
     def _on(self, m):
         if not m.is_final or self.capturing:

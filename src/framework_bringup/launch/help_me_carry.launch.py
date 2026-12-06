@@ -34,4 +34,6 @@ def generate_launch_description():
         'enable_arm': 'false',
         'enable_oak': 'false',
         'persons_topic': 'persons_ranged',
-        'max_runtime_sec': '1200'})
+        'max_runtime_sec': '1200',
+        'start_phrase': 'start the task,start task',      # also the typed start: tools/go.sh (type go); while it is set no other speech becomes a task
+        'start_spec': '{"goal":"help me carry task","steps":[{"macro":"help_me_carry","args":{}}]}'})

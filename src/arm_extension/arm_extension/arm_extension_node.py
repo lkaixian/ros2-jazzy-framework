@@ -6,7 +6,7 @@ import threading
 import time
 
 import numpy as np
-from arm_control.face import turn_to_face
+from arm_control.face import forward_to_reach, nearest_bearing, turn_to_face
 from arm_control.free_map import JOINTS, FreeMap
 from arm_control.gripper import joint_m_for_gap
 from arm_control.ik import map_limits, solve
@@ -51,11 +51,11 @@ class ArmExtension(ExtensionExecutor):
                          objects_topic='/arm_eye/objects', depth_topic='/arm_cam/stereo/image_raw', max_age_sec=1.0,
                          track_cycles=4, track_max_cycles=20, track_period_sec=0.4, track_scan_after=3, track_give_up=12,
                          track_max_sigma_m=0.02, scan_fov_rad=0.5, target_source='arm_eye', fixed_cam_xyz=[0.0, -0.08, -0.02], fixed_cam_info_topic='',
-                         base_to_arm_x=0.16, face_max_turn_rad=0.6,
+                         base_to_arm_x=0.16, face_max_turn_rad=0.6, face_dead_band_rad=0.12, reach_x_m=0.30, approach_max_m=2.5, approach_step_m=0.5,
                          approach_m=0.06, grasp_pitch_deg=0.0, grasp_depth_offset_m=0.03,
                          workspace_min=[0.05, -0.4, -0.3], workspace_max=[0.45, 0.4, 0.4],
                          gripper_open_gap_mm=60.0, gripper_max_gap_mm=72.0, gripper_max_effort=20.0, goal_current_cap=250,
-                         object_width_mm=[''], places=[''], track_err=0.3, track_sec=1.5, rest_pose=[0.0, -1.85, 1.52, 0.45], look_pose=[0.0], look_down_pose=[0.0], look_high_pose=[0.0], look_min_face_px=60.0,
+                         object_width_mm=[''], places=[''], track_err=0.3, track_sec=1.5, rest_pose=[0.0, -1.85, 1.52, 0.45], look_pose=[0.0], look_down_pose=[0.0], carry_pose=[0.0], present_pose=[0.0], look_high_pose=[0.0], look_min_face_px=60.0,
                          point_rate=0.08, point_rate_max=0.25).items():
             self.declare_parameter(k, v)
         self.p = lambda k: self.get_parameter(k).value
@@ -81,7 +81,7 @@ class ArmExtension(ExtensionExecutor):
         self._fk = self._fmap = None
         self.handlers = {'ArmPark': self._park, 'MoveArmToPose': self._move, 'OpenGripper': self._open,
                          'CloseGripper': self._close, 'PickObject': self._pick, 'PlaceObject': self._place,
-                         'FaceObject': self._face, 'ArmPoint': self._point, 'ArmLook': self._look}
+                         'FaceObject': self._face, 'ArmPoint': self._point, 'ArmLook': self._look, 'ArmCarry': self._carry}
 
     # ---- sensors
     def _on_people(self, m):
@@ -300,6 +300,25 @@ class ArmExtension(ExtensionExecutor):
             pass
         return True, 'no face seen at any look pose (' + '; '.join(tried) + '): back at ' + order[0]
 
+    def _carry(self, ports, ctl):
+        """Move to a taught pose for a bag held by its handle, over the checked route, slowly (the validated `rate`, or the `rate` port): pose=carry (default; carry_pose: folded close to the body,
+        wrist (joint 4) tilted up so the handle stays on the fingers; unset = the rest pose) or pose=present (present_pose: out in front for the operator to take the bag; unset = FAILS, the plan then lets go
+        where it is). 4 joints each, taught with tools/arm/teach.py."""
+        which = port_str(ports, 'pose', 'carry')
+        if which not in ('carry', 'present'):
+            return False, "pose must be 'carry' or 'present'"
+        pose = self.p('carry_pose' if which == 'carry' else 'present_pose')
+        note = ''
+        if len(pose) != len(JOINTS):
+            if which == 'present':
+                return False, 'no present pose taught (extensions.yaml arm_extension_node present_pose: 4 joints)'
+            pose, note = self.p('rest_pose'), ' (no carry_pose taught: the rest pose)'
+        try:
+            secs = self._go([dict(zip(JOINTS, pose))], ctl, 'carry', self._rate(ports))
+        except ArmError as e:
+            return False, str(e)
+        return True, (f'{which} pose{note}' if self.p('live') else f'DRY: {which} pose{note} checked, would take {secs:.0f} s')
+
     def _point(self, ports, ctl):
         """Point the gripper along a direction (radians left of the arm's forward; e.g. FindFreeSeat out_radians), at the nearest pose that is inside the taught joint range
         and on a checked route (arm_control.point: less turn, shorter reach, other heights and pitches are tried; a pose the checks refuse is never used). Runs at
@@ -350,18 +369,28 @@ class ArmExtension(ExtensionExecutor):
             return False, str(e)
         return True, ('moved' if self.p('live') else f'DRY: move checked, would take {secs:.0f} s')
 
+    @staticmethod
+    def _near(ports):
+        """The `near` port (picture bearing -1..1 of the wanted detection, e.g. PointedObject's out_bearing) or None when empty / never remembered."""
+        try:
+            return float(ports.get('near'))
+        except (TypeError, ValueError):
+            return None
+
     def _width_ok(self, label):
         for item in self.p('object_width_mm'):
             if item.startswith(label + ':') and float(item.split(':')[1]) > self.p('gripper_max_gap_mm'):
                 raise ArmError(f'{label} is {item.split(":")[1]} mm wide: wider than the {self.p("gripper_max_gap_mm"):.0f} mm gripper')
 
-    def _points(self, label, arm, cur):
+    def _points(self, label, arm, cur, near=None):
         """Front-surface point (arm base frame) of every `label` detection, with its confidence. Raises ArmError when none is usable."""
         if self.objs is None or not self._fresh(self.objs_t) or self.depth is None or not self._fresh(self.depth_t):
             raise ArmError('no fresh detections or depth from the camera')
         hits = [o for o in self.objs.objects if o.label == label]
         if not hits:
             raise ArmError(f'{label} not seen by the camera')
+        if near is not None:       # several of them in view: only the one at that bearing (the bag that was pointed at)
+            hits = [hits[nearest_bearing([(o.x_min + o.x_max) / 2 for o in hits], self.objs.image_width, near)]]
         from arm_control.hand_eye import box_depth_m, clipped_at_side, fixed_cam_point, load, upright_pixel_to_arm
         fixed = self.p('target_source') == 'base_camera'
         w, h = self.objs.image_width, self.objs.image_height
@@ -370,7 +399,8 @@ class ArmExtension(ExtensionExecutor):
             if clipped_at_side((o.x_min, o.y_min, o.x_max, o.y_max), w):
                 cut += 1
                 continue
-            d = box_depth_m(self.depth, (o.x_min, o.y_min, o.x_max, o.y_max), w, h, 0 if fixed else load()[2])   # a fixed camera is upright
+            d = box_depth_m(self.depth, (o.x_min, o.y_min, o.x_max, o.y_max), w, h, 0 if fixed else load()[2],
+                             frac=1.0 if label == 'handle' else 0.4)   # a fixed camera is upright; a handle is a loop: its middle is empty (the wall behind), the straps are at the edges
             if d is None:
                 continue
             u, v = (o.x_min + o.x_max) / 2, (o.y_min + o.y_max) / 2
@@ -384,7 +414,7 @@ class ArmExtension(ExtensionExecutor):
             raise ArmError(f'the {label} is cut off at the side of the picture: turn the robot toward it' if cut else f'no valid depth at the {label}')
         return out
 
-    def _track_target(self, label, arm, fmap, ctl):
+    def _track_target(self, label, arm, fmap, ctl, near=None):
         """Look, filter, look again until the pinned target (id 1) is steady; returns (front-surface point, text).
 
         Detections go through a Kalman filter (arm_control.track). A missed look coasts on the prediction; after `track_scan_after` misses in
@@ -400,7 +430,7 @@ class ArmExtension(ExtensionExecutor):
                 raise ArmError('cancelled')
             cur, t = self._joints(), time.monotonic()
             try:
-                cands = self._points(label, arm, cur)
+                cands = self._points(label, arm, cur, near)
             except ArmError as e:
                 cands, why = [], str(e)
             if tr is None:
@@ -436,9 +466,9 @@ class ArmExtension(ExtensionExecutor):
             arm, fmap = self._models()
             self._still(ctl)
             cur = self._joints()
-            point, tnote = self._track_target(label, arm, fmap, ctl)
+            point, tnote = self._track_target(label, arm, fmap, ctl, self._near(ports))
             cur = self._joints()
-            lim, off, app, pit = map_limits(fmap), self.p('grasp_depth_offset_m'), self.p('approach_m'), math.radians(self.p('grasp_pitch_deg'))
+            lim, off, app, pit = map_limits(fmap), self.p('grasp_depth_offset_m'), self.p('approach_m'), math.radians(port_float(ports, 'pitch_deg', self.p('grasp_pitch_deg'), lo=-90.0, hi=90.0))
             g = grasp_from_point(arm, cur, point, lim, self.p('workspace_min'), self.p('workspace_max'), off, app, pit)
             legs = self._legs(cur, [g['pre'], g['grasp'], g['pre']])
             secs = sum(schedule(p, self.p('rate'))[-1][1] for p in legs)
@@ -472,8 +502,10 @@ class ArmExtension(ExtensionExecutor):
             if not hits:
                 raise ArmError(f'{label} not seen by the camera')
             from arm_control.hand_eye import box_depth_m, clipped_at_side, fixed_cam_point
-            o = max(hits, key=lambda x: x.confidence)
             w, h = self.objs.image_width, self.objs.image_height
+            near = self._near(ports)
+            o = (hits[nearest_bearing([(x.x_min + x.x_max) / 2 for x in hits], w, near)] if near is not None
+                 else max(hits, key=lambda x: x.confidence))
             box = (o.x_min, o.y_min, o.x_max, o.y_max)
             side = clipped_at_side(box, w)
             if side:                                            # cut off at a side: nudge toward that side and look again
@@ -481,15 +513,18 @@ class ArmExtension(ExtensionExecutor):
                 return True, f'the {label} is cut off at the {side} edge: turn {math.degrees(abs(a)):.0f} deg {side} and look again', {'out_radians': a}
             if self.fixed_k is None:
                 raise ArmError(f"no camera_info on {self.p('fixed_cam_info_topic')}")
-            d = box_depth_m(self.depth, box, w, h, 0)
+            d = box_depth_m(self.depth, box, w, h, 0, frac=1.0 if label == 'handle' else 0.4)      # a handle is a loop: read the whole box, the straps are at its edges
             if d is None:
                 raise ArmError(f'no valid depth at the {label}')
             p = fixed_cam_point((o.x_min + o.x_max) / 2, (o.y_min + o.y_max) / 2, d, self.fixed_k, self.p('fixed_cam_xyz'))
-            a = turn_to_face(p[0], p[1], self.p('fixed_cam_xyz')[1], self.p('base_to_arm_x'), self.p('face_max_turn_rad'))
+            a = turn_to_face(p[0], p[1], self.p('fixed_cam_xyz')[1], self.p('base_to_arm_x'), self.p('face_max_turn_rad'), self.p('face_dead_band_rad'))
             if a is None:
                 raise ArmError(f'the {label} at {np.round(p, 3).tolist()} needs more than {math.degrees(self.p("face_max_turn_rad")):.0f} deg of turn')
+            fwd = forward_to_reach(p[0], p[1], a, self.p('base_to_arm_x'), self.p('reach_x_m'), self.p('approach_max_m'))
+            if fwd is None:
+                raise ArmError(f'the {label} at {np.round(p, 3).tolist()} is more than {self.p("approach_max_m"):.1f} m from where the arm can work')
             where = 'already well placed' if a == 0.0 else f'turn {math.degrees(abs(a)):.0f} deg {"left" if a > 0 else "right"}'
-            return True, f'{label} at {np.round(p, 3).tolist()}: {where}', {'out_radians': round(a, 3)}
+            return True, f'{label} at {np.round(p, 3).tolist()}: {where}, {fwd:.2f} m to drive (this step {min(fwd, self.p("approach_step_m")):.2f} m)', {'out_radians': round(a, 3), 'out_forward_m': round(min(fwd, self.p('approach_step_m')), 3)}
         except ArmError as e:
             return False, str(e)
 

@@ -10,7 +10,7 @@ def preset(name):
     """The `preset` dict a task launch file passes to task_launch (captured instead of launching)."""
     import bt_common.launch_utils as lu
     got = {}
-    real, lu.task_launch = lu.task_launch, lambda p: got.update(p)
+    real, lu.task_launch = lu.task_launch, lambda p, **kw: got.update(p)
     try:
         spec = importlib.util.spec_from_file_location(name, os.path.join(LAUNCH, name + '.launch.py'))
         mod = importlib.util.module_from_spec(spec)
@@ -66,7 +66,7 @@ def test_edu_tasks_start_only_on_the_spoken_signal_and_publish_a_valid_spec():
     import json
     for n, macro in (('edu_luggage', 'luggage_round'), ('edu_mates', 'mates_round'), ('edu_reception', 'hric_round')):
         p = preset(n)
-        assert 'start the task' in p['start_phrase'] and p['enable_audio'] == 'true', n
+        assert ('ready' if n == 'edu_luggage' else 'start the task') in p['start_phrase'] and p['enable_audio'] == 'true', n
         spec = json.loads(p['start_spec'])
         assert spec['steps'] == [{'macro': macro, 'args': {}}], n
         assert not __import__('re').search(r'\b(take|bring|carry|pick|hand|open)\b', spec['goal']), 'a goal the no-arm policy would refuse'
