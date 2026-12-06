@@ -31,7 +31,7 @@ class PidExtension(ExtensionExecutor):
                          cmd_vel_topic='pid_extension/cmd_vel', max_linear=0.15,
                          max_angular=0.6, stale_sec=0.5, lost_sec=1.0, rate_hz=20.0,
                          scan_topic='scan', stop_distance=0.40, guard_half_width_deg=35.0, scan_stale_sec=0.5,
-                         scan_required=False, scan_yaw_offset=0.0, blocked_give_up_sec=3.0, depth_scan_topic='', retrace_patience_sec=45.0, gap_clear_m=0.8, avoid_turn=0.4,
+                         scan_required=False, scan_yaw_offset=0.0, rear_scan_topic='scan_filtered', rear_stop_distance=0.70, rear_half_width_deg=60.0, blocked_give_up_sec=3.0, depth_scan_topic='', retrace_patience_sec=45.0, gap_clear_m=0.8, avoid_turn=0.4,
                          hfov_deg=69.0, goto_sec=6.0, search_sec=12.0, reid_radius=1.2, turn_clearance=0.22, slow_ramp=0.3, reid_sim=0.7, target_score=0.5,
                          cam_height=0.8, vfov_deg=42.0, excuse_text='Excuse me, may I pass please?', speak_service='tts/speak').items():
             self.declare_parameter(k, v)
@@ -44,6 +44,10 @@ class PidExtension(ExtensionExecutor):
         self.guard = ScanGuard(p('stop_distance'), p('guard_half_width_deg'), p('scan_stale_sec'),
                                p('scan_required'), p('scan_yaw_offset'))
         self.create_subscription(LaserScan, p('scan_topic'), self.guard.update, qos_profile_sensor_data)
+        # reversing: the lidar sits 0.15 m ahead of the centre and looks backwards, so its range to an obstacle behind is 0.38 m longer than the gap to the rear edge,
+        # and the robot swings its corners while it turns: a wider, longer guard on the scan without the robot's own rear stack (scan_mask_node)
+        self.rear_guard = ScanGuard(p('rear_stop_distance'), p('rear_half_width_deg'), p('scan_stale_sec'), p('scan_required'), p('scan_yaw_offset'))
+        self.create_subscription(LaserScan, p('rear_scan_topic'), self.rear_guard.update, qos_profile_sensor_data)
         self.depth_guard = None      # 2.5D: the forward depth camera's scan sees a different height than the lidar (table edges, bags, chair backs)
         if p('depth_scan_topic'):
             self.depth_guard = ScanGuard(p('stop_distance'), p('guard_half_width_deg'), p('scan_stale_sec'), False, 0.0)
@@ -172,7 +176,7 @@ class PidExtension(ExtensionExecutor):
                         return False, f'no face after backing {backed:.2f} m (person at {d:.1f} m, needs about {need:.1f} m): turned away?'
                     ex, _ = mem.update(person, self._pose() or (self.x, self.y, 0.0), now, par('hfov_deg').value, max(1, m.image_width))
                     v = -min(0.15, max(0.05, 0.5 * (need - d))) if d > 0 else -0.1     # slower the nearer to the right range
-                    near = self.guard.blocked(v)
+                    near = self.rear_guard.blocked(v)
                     if near is not None:
                         v = 0.0
                         blocked_since = blocked_since or now

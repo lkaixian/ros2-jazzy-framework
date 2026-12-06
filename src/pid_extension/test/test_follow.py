@@ -37,6 +37,13 @@ def test_select_biggest_without_lock_and_the_locked_id_otherwise():
     assert select(ps, m, (0, 0, 0), HFOV, W, lock=True).track_id == 1
 
 
+def test_the_first_choice_is_the_nearest_person_when_depth_is_known():
+    m = Memory()
+    ps = [person(1, 100, dist=3.0, h=300.0), person(2, 500, dist=1.2, h=100.0), person(3, 320, dist=0.0, h=400.0)]
+    assert select(ps, m, (0, 0, 0), HFOV, W).track_id == 2                  # not the biggest box, not the one without depth
+    assert select([ps[2]], m, (0, 0, 0), HFOV, W).track_id == 3             # nobody ranged: the biggest box as before
+
+
 def test_reid_takes_the_same_colour_near_the_last_position_and_never_a_different_colour():
     m = Memory()
     m.update(person(1, 320, 2.0, 'red'), (0, 0, 0), 0.0, HFOV, W)                         # last seen at (2, 0), red
