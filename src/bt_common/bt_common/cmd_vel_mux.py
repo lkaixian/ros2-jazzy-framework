@@ -60,6 +60,18 @@ def terrain_limit(vx, terrain, slope_speed=0.15, stop_m=1.0):
     return vx
 
 
+def board_limit(tgt, stopped, t, now, stale=0.5):
+    """All motion stops (linear and turning) while the board guard (board_guard_node) says a yellow board is in view; no fresh message = unchanged."""
+    if stopped and t is not None and now - t < stale:
+        tgt.linear.x = tgt.linear.y = tgt.angular.z = 0.0
+    return tgt
+
+
+def person_limit(vx, ahead, t, now, stale=0.5):
+    """No forward motion while the person guard (person_guard_node) says a person is in the path; no fresh message = unchanged. Reversing and turning stay possible."""
+    return 0.0 if vx > 0 and ahead and t is not None and now - t < stale else vx
+
+
 class StopLatch:
     """Latching stop. Active sensors are tracked so a reset is refused while any is still hit."""
 
@@ -188,6 +200,8 @@ class CmdVelMux(Node):
         self.declare_parameter('terrain_stop_m', 1.0)
         self.declare_parameter('terrain_stale_sec', 1.5)
         # E-stop button as a software stop (a hardware cut is still needed). Empty topic = not watched.
+        self.declare_parameter('person_topic', '')      # std_msgs/Bool from person_guard_node; '' = not watched
+        self.declare_parameter('board_topic', '')       # std_msgs/Bool from board_guard_node (yellow board in view = no motion at all); '' = not watched
         self.declare_parameter('estop_topic', '')
         self.declare_parameter('estop_timeout_sec', 1.0)
         self.declare_parameter('estop_sound_topic', 'commands/sound')   # Kobuki beeps (ERROR sound) when the button is pressed; '' = silent
@@ -218,6 +232,12 @@ class CmdVelMux(Node):
         else:
             self.get_logger().warn('safety_events_enabled=false: bumper/cliff do NOT stop the robot')
         self.estop_t, self.estop_pressed, self.beep = None, True, None
+        self.person_ahead, self.person_t = False, None
+        self.board, self.board_t = False, None
+        if p('board_topic'):
+            self.create_subscription(Bool, p('board_topic'), self._on_board, 5)
+        if p('person_topic'):
+            self.create_subscription(Bool, p('person_topic'), self._on_person, 5)
         if p('estop_topic'):
             self.create_subscription(Bool, p('estop_topic'), self._on_estop, 10)
             self.beep = self._sound_publisher(p('estop_sound_topic'))
@@ -233,6 +253,18 @@ class CmdVelMux(Node):
         except (ImportError, AttributeError, ValueError) as e:
             self.get_logger().warn(f'no e-stop beep: cannot load kobuki_ros_interfaces/msg/Sound ({e})')
             return None
+
+    def _on_board(self, m):
+        was = self.board
+        self.board, self.board_t = m.data, time.monotonic()
+        if m.data != was:
+            self.get_logger().warn('yellow board in view: all motion stopped' if m.data else 'yellow board gone: motion allowed')
+
+    def _on_person(self, m):
+        was = self.person_ahead
+        self.person_ahead, self.person_t = m.data, time.monotonic()
+        if m.data != was:
+            self.get_logger().warn('person in the path: no forward motion' if m.data else 'person gone: forward motion allowed')
 
     def _on_estop(self, m):
         self.estop_t, self.estop_pressed = time.monotonic(), m.data
@@ -385,6 +417,8 @@ class CmdVelMux(Node):
         tgt.angular.z = clamp(src.angular.z, ma)
         tgt.linear.x = terrain_limit(tgt.linear.x, self.terrain if time.monotonic() - self.terrain_t < self.get_parameter('terrain_stale_sec').value else {},
                                      self.get_parameter('terrain_slope_speed').value, self.get_parameter('terrain_stop_m').value)
+        tgt.linear.x = person_limit(tgt.linear.x, self.person_ahead, self.person_t, time.monotonic())
+        board_limit(tgt, self.board, self.board_t, time.monotonic())
         self._drive(tgt)
 
 
