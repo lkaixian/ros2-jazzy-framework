@@ -59,3 +59,11 @@ def test_other_person_near():
     ps = [NS(track_id=1, distance_m=1.0), NS(track_id=2, distance_m=3.0), NS(track_id=3, distance_m=0.0)]
     assert not other_person_near(ps, 1)                # only the followed one is close (2 too far, 3 unranged)
     assert other_person_near(ps, 2)
+
+
+
+def test_retrace_gets_through_a_crowd_that_makes_room():
+    import crowd_sim      # same folder: the real _retrace loop among 10 walkers who step away from the robot
+    res = [crowd_sim.run(s, 10) for s in range(12)]
+    assert all(r['ok'] for r in res), [r['msg'] for r in res if not r['ok']]
+    assert sum(r['contacts'] for r in res) == 0

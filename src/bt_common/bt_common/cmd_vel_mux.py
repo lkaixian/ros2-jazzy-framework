@@ -13,6 +13,7 @@ hardware e-stop and is unverified on a real Kobuki.
 fail-closed: no message for `estop_timeout_sec` (reader dead, cable cut) counts as pressed. The
 executor halt and the arm hold follow from the `safety/stop_state` latch (robot_mode -> halt).
 """
+import json
 import time
 
 import rclpy
@@ -46,6 +47,29 @@ def estop_hit(pressed, stamp, now, timeout):
     if stamp is None or now - stamp > timeout:
         return True, 'e-stop: no signal from the button reader'
     return bool(pressed), 'e-stop pressed'
+
+
+def terrain_limit(vx, terrain, slope_speed=0.15, stop_m=1.0):
+    """Forward speed allowed by the floor check ({} = no fresh check = unchanged): an incline caps it, a step or hole within stop_m allows no forward motion
+    (reversing and turning stay possible: the robot can always back away)."""
+    s = terrain.get('state')
+    if vx > 0 and s == 'slope':
+        return min(vx, slope_speed)
+    if vx > 0 and s in ('step', 'hole') and (terrain.get('dist_m') is None or terrain['dist_m'] <= stop_m):
+        return 0.0
+    return vx
+
+
+def board_limit(tgt, stopped, t, now, stale=0.5):
+    """All motion stops (linear and turning) while the board guard (board_guard_node) says a yellow board is in view; no fresh message = unchanged."""
+    if stopped and t is not None and now - t < stale:
+        tgt.linear.x = tgt.linear.y = tgt.angular.z = 0.0
+    return tgt
+
+
+def person_limit(vx, ahead, t, now, stale=0.5):
+    """No forward motion while the person guard (person_guard_node) says a person is in the path; no fresh message = unchanged. Reversing and turning stay possible."""
+    return 0.0 if vx > 0 and ahead and t is not None and now - t < stale else vx
 
 
 class StopLatch:
@@ -96,12 +120,13 @@ class BumpRecovery:
         self.log = log
         self.phase = None             # None | 'settle' | 'run'
         self.ids = set()
+        self.finished = False         # True only when the back-off and turn ran to the end (not cancelled by a cliff, e-stop or a second hit)
 
     def begin(self, now, bumper):
-        self.phase, self.t0, self.ids = 'settle', now, {bumper}
+        self.phase, self.t0, self.ids, self.finished = 'settle', now, {bumper}, False
 
     def cancel(self):
-        self.phase = None
+        self.phase, self.finished = None, False
 
     def hit(self, bumper):
         """A press while settling joins the verdict; any later press (or a cliff) ends recovery."""
@@ -137,7 +162,7 @@ class BumpRecovery:
             return -self.back_speed, 0.0
         if t < self.t_back + self.t_turn:
             return 0.0, self.wz
-        self.phase = None
+        self.phase, self.finished = None, True
         return None
 
 
@@ -165,7 +190,18 @@ class CmdVelMux(Node):
         # Bumper-only latch: back off and turn away by itself. Off until tried on the real robot.
         self.declare_parameter('bump_recovery_enabled', False)
         self.declare_parameter('bump_back_dist', 0.10)
+        # After a finished bump recovery with every bumper released, clear the latch by itself: at most bump_auto_max times per bump_auto_window_sec, then it stays latched for a human.
+        self.declare_parameter('bump_auto_reset', False)
+        self.declare_parameter('bump_auto_max', 2)
+        self.declare_parameter('bump_auto_window_sec', 60.0)
+        # Floor check (terrain_node): slope -> speed cap, step / hole within terrain_stop_m -> no forward motion. '' = not watched; stale or silent = ignored.
+        self.declare_parameter('terrain_topic', '')
+        self.declare_parameter('terrain_slope_speed', 0.15)
+        self.declare_parameter('terrain_stop_m', 1.0)
+        self.declare_parameter('terrain_stale_sec', 1.5)
         # E-stop button as a software stop (a hardware cut is still needed). Empty topic = not watched.
+        self.declare_parameter('person_topic', '')      # std_msgs/Bool from person_guard_node; '' = not watched
+        self.declare_parameter('board_topic', '')       # std_msgs/Bool from board_guard_node (yellow board in view = no motion at all); '' = not watched
         self.declare_parameter('estop_topic', '')
         self.declare_parameter('estop_timeout_sec', 1.0)
         self.declare_parameter('estop_sound_topic', 'commands/sound')   # Kobuki beeps (ERROR sound) when the button is pressed; '' = silent
@@ -182,6 +218,10 @@ class CmdVelMux(Node):
         self.stop = StopLatch()
         self.recovery = BumpRecovery(back_dist=p('bump_back_dist'), log=self.get_logger().info)
         self.recovery_enabled = p('bump_recovery_enabled')
+        self.auto_resets = []     # monotonic times of the automatic resets
+        self.terrain, self.terrain_t = {}, 0.0
+        if p('terrain_topic'):
+            self.create_subscription(String, p('terrain_topic'), self._on_terrain, 5)
         self.state_pub = self.create_publisher(String, 'safety/stop_state', QoSProfile(      # latched: a reader that starts later (the e-stop node) still learns the mux is stopped
             depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.create_service(Trigger, 'safety_reset', self._reset)
@@ -192,6 +232,12 @@ class CmdVelMux(Node):
         else:
             self.get_logger().warn('safety_events_enabled=false: bumper/cliff do NOT stop the robot')
         self.estop_t, self.estop_pressed, self.beep = None, True, None
+        self.person_ahead, self.person_t = False, None
+        self.board, self.board_t = False, None
+        if p('board_topic'):
+            self.create_subscription(Bool, p('board_topic'), self._on_board, 5)
+        if p('person_topic'):
+            self.create_subscription(Bool, p('person_topic'), self._on_person, 5)
         if p('estop_topic'):
             self.create_subscription(Bool, p('estop_topic'), self._on_estop, 10)
             self.beep = self._sound_publisher(p('estop_sound_topic'))
@@ -207,6 +253,18 @@ class CmdVelMux(Node):
         except (ImportError, AttributeError, ValueError) as e:
             self.get_logger().warn(f'no e-stop beep: cannot load kobuki_ros_interfaces/msg/Sound ({e})')
             return None
+
+    def _on_board(self, m):
+        was = self.board
+        self.board, self.board_t = m.data, time.monotonic()
+        if m.data != was:
+            self.get_logger().warn('yellow board in view: all motion stopped' if m.data else 'yellow board gone: motion allowed')
+
+    def _on_person(self, m):
+        was = self.person_ahead
+        self.person_ahead, self.person_t = m.data, time.monotonic()
+        if m.data != was:
+            self.get_logger().warn('person in the path: no forward motion' if m.data else 'person gone: forward motion allowed')
 
     def _on_estop(self, m):
         self.estop_t, self.estop_pressed = time.monotonic(), m.data
@@ -270,10 +328,36 @@ class CmdVelMux(Node):
         self._publish_state()
         return resp
 
+    def _auto_reset(self):
+        """A bumper-only latch whose recovery ran to the end and whose bumpers are released clears itself, a limited number of times."""
+        p, now = self.get_parameter, time.monotonic()
+        if not (p('bump_auto_reset').value and self.recovery.finished and self.stop.reason.startswith('bumper') and not self.stop.active):
+            return
+        self.recovery.finished = False
+        self.auto_resets = [t for t in self.auto_resets if now - t < p('bump_auto_window_sec').value]
+        if len(self.auto_resets) >= p('bump_auto_max').value:
+            self.get_logger().error(f'bump: {len(self.auto_resets)} automatic resets in {p("bump_auto_window_sec").value:.0f} s already: staying latched for a human')
+            return
+        ok, msg = self.stop.reset()
+        if ok:
+            self.auto_resets.append(now)
+            self._drop_commands()
+            self.get_logger().warn('bump recovery done, bumpers released: latch cleared automatically, waiting for fresh commands')
+            self._publish_state()
+
     def _publish_state(self):
         m = String()
         m.data = f'latched: {self.stop.reason}' if self.stop.latched else 'armed'
         self.state_pub.publish(m)
+
+    def _on_terrain(self, m):
+        try:
+            new = json.loads(m.data)
+        except ValueError:
+            return
+        if new.get('state') != self.terrain.get('state'):
+            self.get_logger().warn(f"terrain: {new.get('state')} (tilt {new.get('slope_deg')} deg, nearest {new.get('dist_m')} m)")
+        self.terrain, self.terrain_t = new, time.monotonic()
 
     def _on(self, i, msg):
         self.last[i] = (time.monotonic(), msg)
@@ -313,6 +397,7 @@ class CmdVelMux(Node):
                 self._drive(tgt)
             else:
                 self._stop()
+                self._auto_reset()
             self.active = None
             return
         idx = select(self.last, time.monotonic(), self.get_parameter('timeout_sec').value)
@@ -330,6 +415,10 @@ class CmdVelMux(Node):
         tgt.linear.x = clamp(src.linear.x, ml)
         tgt.linear.y = clamp(src.linear.y, ml)
         tgt.angular.z = clamp(src.angular.z, ma)
+        tgt.linear.x = terrain_limit(tgt.linear.x, self.terrain if time.monotonic() - self.terrain_t < self.get_parameter('terrain_stale_sec').value else {},
+                                     self.get_parameter('terrain_slope_speed').value, self.get_parameter('terrain_stop_m').value)
+        tgt.linear.x = person_limit(tgt.linear.x, self.person_ahead, self.person_t, time.monotonic())
+        board_limit(tgt, self.board, self.board_t, time.monotonic())
         self._drive(tgt)
 
 

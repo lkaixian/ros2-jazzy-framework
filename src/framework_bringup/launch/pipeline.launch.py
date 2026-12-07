@@ -33,7 +33,8 @@ def _nodes(context):
     wicl = (mem.strip().lower() == 'true' if mem is not None else bool(
         (load_yaml(param_path(context, 'pipeline.yaml')).get('orchestrator_node') or {})
         .get('ros__parameters', {}).get('memory_enabled', False)))
-    if (given(context, 'enable_llm') or 'true').strip().lower() != 'false':     # enable_llm:=false: fixed tasks (spec on bt/task_spec) need no text -> spec LLM
+    llm_on = (given(context, 'enable_llm') or 'true').strip().lower() != 'false'
+    if llm_on:     # enable_llm:=false: fixed tasks (spec on bt/task_spec) need no text -> spec LLM
         out.append(make_node(context, 'llm_bridge', 'llm_bridge_node', 'llm_bridge_node',
                              'pipeline.yaml', {'llama_url': 'server_url'}, extra=derived,
                              **({'remappings': [('bt/task', 'bt/task_ctx')]} if wicl else {})))
@@ -45,7 +46,8 @@ def _nodes(context):
         make_node(context, 'bt_orchestrator', 'orchestrator_node', 'orchestrator_node', P,
                   {'max_attempts': 'max_attempts', 'wicl_memory': 'memory_enabled', 'wicl_verbose': 'memory_verbose'}),
         make_node(context, 'bt_orchestrator', 'scene_summarizer_node', 'scene_summarizer_node', P),
-        make_node(context, 'bt_orchestrator', 'robot_mode_node', 'robot_mode_node', P),
+        make_node(context, 'bt_orchestrator', 'robot_mode_node', 'robot_mode_node', P,
+                  extra={} if llm_on else {'required': ['executor']}),      # no llm_bridge = no llm/status: do not wait for it (the mode would stay init_failed and the gate refuse go)
         make_node(context, 'bt_executor', 'bt_executor_node', 'bt_executor_node', P,
                   {'dry_run': 'dry_run', 'auto_run': 'auto_run', 'groot2': 'groot2', 'mode_gate': 'mode_gate', 'max_runtime_sec': 'max_runtime_sec',
                    'persons_topic': 'persons_topic'},

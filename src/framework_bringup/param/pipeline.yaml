@@ -42,7 +42,7 @@ bt_slm_node:
 bt_validator_node:
   ros__parameters:
     max_depth: 12
-    max_nodes: 400          # the Education round macros expand to 150-350 nodes (hric_round about 350 with gaze, pointing, describing, scanning for the face and the follow check; these are fixed plans, not LLM output); LLM replies are bounded by the schema anyway
+    max_nodes: 600          # the Education round macros expand to 150-350 nodes (hric_round about 530 with gaze, pointing, describing, scanning for the face and the follow check; these are fixed plans, not LLM output); LLM replies are bounded by the schema anyway
     labels: ""             # comma-separated DetectObject labels to accept until a detector announces its own
     places_file: ""        # "" = param/places.yaml: the place / first / second / from_place / to_place slots of the LLM schema only allow its names
     extensions_file: ""    # "" = param/extensions.yaml: put_place / PlaceObject.place only allow the arm places taught in arm_extension_node.places (none taught = free text)
@@ -71,6 +71,7 @@ robot_mode_node:
     required: [executor, llm]   # init: these must be heard within init_timeout_sec (add scan on the real robot)
     init_timeout_sec: 60.0
     teleop_hold_sec: 1.0        # teleop/cmd_vel seen this recently = a human is driving
+    bump_grace_sec: 8.0         # a bumper latch halts the plan only after this long (the mux backs off and clears it by itself first); 0 = at once
     battery_clear_sec: 15.0     # battery critical clears after this long without a new critical report
     mission_budget_sec: 0.0     # >0: halt a task that runs longer than this (0 = no budget)
 

@@ -22,9 +22,10 @@ def ask_human(detail):
 
 
 class ModeFsm:
-    def __init__(self, required=('executor', 'llm'), init_timeout=60.0, teleop_hold=1.0, battery_clear=15.0, budget_sec=0.0):
+    def __init__(self, required=('executor', 'llm'), init_timeout=60.0, teleop_hold=1.0, battery_clear=15.0, budget_sec=0.0, bump_grace=0.0):
         self.required, self.init_timeout, self.teleop_hold = set(required), init_timeout, teleop_hold
         self.battery_clear, self.budget = battery_clear, budget_sec
+        self.bump_grace, self.stop_since = bump_grace, None      # a bumper latch is no hazard for bump_grace s: the mux backs off and clears it itself
         self.t0 = self.battery_t = self.teleop_t = self.deadline = None
         self.heard_names, self.stop, self.task_state = set(), '', 'idle'
         self.init_failed, self.mode, self.over_budget = False, INIT, False
@@ -33,9 +34,12 @@ class ModeFsm:
     def heard(self, name):
         self.heard_names.add(name)
 
-    def on_stop_state(self, text):
+    def on_stop_state(self, text, now=0.0):
         """safety/stop_state from cmd_vel_mux: 'armed' or 'latched: <reason>'."""
+        was = self.stop
         self.stop = text.split(':', 1)[1].strip() or 'stop latch' if text.startswith('latched') else ''
+        if self.stop and not was:
+            self.stop_since = now
 
     def on_battery(self, level, now):
         if level == 'critical':
@@ -62,7 +66,8 @@ class ModeFsm:
 
     # ---- decision
     def _hazards(self, now):
-        h = [f'stop latch: {self.stop}'] if self.stop else []
+        bump_wait = self.bump_grace > 0 and self.stop.startswith('bumper') and self.stop_since is not None and now - self.stop_since < self.bump_grace
+        h = [f'stop latch: {self.stop}'] if self.stop and not bump_wait else []
         if self.battery_t is not None and now - self.battery_t < self.battery_clear:
             h.append('battery critical')
         return h

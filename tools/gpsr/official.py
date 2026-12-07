@@ -17,8 +17,7 @@ OTHER = ['bed', 'dishwasher', 'office desk', 'entrance', 'exit']
 OBJECTS = {'drinks': ['cola', 'coffee', 'water', 'milk'], 'food': ['cereal', 'tom-yam cup noodle', 'yen-ta-four cup noodle'],
            'snacks': ['biscuit roll', 'paprika', 'potae', 'cornae', 'pringles', 'lay stax', 'pocky'],
            'tableware': ['spoon', 'plate', 'cup', 'mug', 'fork', 'bowl']}
-NAMES = ['Liam', 'Noah', 'Oliver', 'Laura', 'James', 'William', 'Benjamin', 'Lucas', 'Henry', 'Alexander', 'Emma', 'Olivia', 'Ava', 'Sophia',
-         'Isabella']
+NAMES = ['Adrian', 'Amara', 'Chloe', 'Elias', 'Issac', 'Julian', 'Maya', 'Mateo', 'Nina', 'Sofia']      # final, same as param/vocab.yaml
 GESTURES = ['waving', 'raising their left arm', 'raising their right arm', 'pointing to the left', 'pointing to the right']
 POSES = ['sitting', 'standing', 'lying down']
 COLOURS = ['blue', 'yellow', 'black', 'white', 'red', 'orange', 'gray']

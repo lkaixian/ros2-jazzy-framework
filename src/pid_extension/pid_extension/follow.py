@@ -78,12 +78,15 @@ def select(persons, mem, pose, hfov_deg, width, tid=None, lock=False, reid_radiu
 
     tid given or locked (mem.track_id): that track id. If it is absent (the tracker gave the same person a new id after an
     occlusion) take the one that fits where they were: the same clothes colour when both are known, within reid_radius of the
-    last depth position, or within reid_bearing of the last bearing when there was no depth. Otherwise the biggest box.
+    last depth position, or within reid_bearing of the last bearing when there was no depth. Otherwise the nearest person (depth), else the biggest box.
     With an appearance vector on both sides (mem.emb and the candidate's embedding) the vector decides instead: the most similar
     candidate at or above reid_sim, wherever they are. A different clothes colour is never adopted; two equally good candidates pick the nearer to the last position.
     """
     want = tid if tid is not None else (mem.track_id if lock else None)
     if want is None:
+        ranged = [q for q in persons if q.distance_m > 0]
+        if ranged:      # depth-ranged people: the NEAREST is the one to follow (the operator stands in front of the robot); without depth the biggest box
+            return min(ranged, key=lambda q: (q.distance_m, -(q.y_max - q.y_min) * (q.x_max - q.x_min)))      # equal distance: the bigger box
         return max(persons, key=lambda q: (q.y_max - q.y_min) * (q.x_max - q.x_min), default=None)
     for q in persons:
         if q.track_id == want:

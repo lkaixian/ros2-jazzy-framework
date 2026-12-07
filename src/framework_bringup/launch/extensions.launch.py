@@ -18,7 +18,15 @@ def _nodes(context):
     out = [n('bt_common', 'battery_guard_node', 'battery_guard_node', F),
            n('bt_common', 'cmd_vel_mux_node', 'cmd_vel_mux_node', F,
              {'cmd_vel_topic': 'output', 'cmd_vel_stamped': 'stamped',
-              'max_linear': 'max_linear', 'max_angular': 'max_angular'})]
+              'max_linear': 'max_linear', 'max_angular': 'max_angular'},
+             extra={**({} if flag(context, 'enable_cliff') else {'cliff_topic': ''}),        # '' = the mux does not watch that input
+                    **({} if flag(context, 'enable_terrain') else {'terrain_topic': ''})})]
+    if flag(context, 'enable_terrain'):
+        out.append(n('bt_common', 'terrain_node', 'terrain_node', F))
+    if flag(context, 'enable_board_guard'):
+        out.append(n('bt_common', 'board_guard_node', 'board_guard_node', F))
+    if flag(context, 'enable_person_guard'):
+        out.append(n('bt_common', 'person_guard_node', 'person_guard_node', F))
     if flag(context, 'enable_odom'):
         out.append(n('odom_extension', 'odom_extension_node', 'odom_extension_node', F,
                      {'odom_topic': 'odom_topic', 'max_linear': 'max_linear',
@@ -47,4 +55,9 @@ def generate_launch_description():
         [declare_params_dir()]
         + [DeclareLaunchArgument(f'enable_{e}', default_value='true')
            for e in ('arm', 'pose', 'odom', 'pid', 'social', 'nav')]
+        + [DeclareLaunchArgument('enable_person_guard', default_value='false'), DeclareLaunchArgument('enable_board_guard', default_value='false'),
+           DeclareLaunchArgument('enable_cliff', default_value='false',
+                                 description='true: the Kobuki cliff sensors latch a stop (OFF by default: the venue floor is flat; a drop or step is NOT detected)'),
+           DeclareLaunchArgument('enable_terrain', default_value='false',
+                                 description='true: the depth step/hole/slope check slows or stops forward motion (OFF by default: it fired on the flat floor)')]
         + declare_overrides(*ARGS) + [OpaqueFunction(function=_nodes)])

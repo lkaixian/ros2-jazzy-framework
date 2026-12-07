@@ -108,12 +108,13 @@ def make_node(context, pkg, exe, node, filename, mapping=None, extra=None, **kw)
     return Node(package=pkg, executable=exe, output='screen', parameters=params, **kw)
 
 
-def task_launch(preset):
+def task_launch(preset, extra=()):
     """A launch file for ONE competition task: framework.launch.py with these arguments (enable_* switches, persons_topic ...).
-    A value given on the command line beats the preset; the preset is printed at start-up. dry_run is not touched (default true)."""
+    A value given on the command line beats the preset; the preset is printed at start-up. dry_run is not touched (default true).
+    extra: more launch actions started with it (the robot base and arm driver of a task that wants a one-command launch)."""
     def include(context):
         args = {**preset, **{k: v for k, v in ((k, given(context, k)) for k in preset) if v is not None}}
         print('[task] ' + ' '.join(f'{k}={v}' for k, v in sorted(args.items())))
         path = os.path.join(get_package_share_directory('framework_bringup'), 'launch', 'framework.launch.py')
         return [IncludeLaunchDescription(PythonLaunchDescriptionSource(path), launch_arguments=args.items())]
-    return LaunchDescription([declare_params_dir(), *declare_overrides(*preset), OpaqueFunction(function=include)])
+    return LaunchDescription([declare_params_dir(), *declare_overrides(*preset), *extra, OpaqueFunction(function=include)])

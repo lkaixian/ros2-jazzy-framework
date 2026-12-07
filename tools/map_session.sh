@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One-terminal mapping session: driver + lidar + safety mux + slam_toolbox in the background, teleop in front.
 #   tools/map_session.sh room2     drive; quit teleop (Ctrl-C) to save ~/maps/room2 and stop everything
-#   tools/map_session.sh --nav room2 [x,y,yaw]   navigate on ~/maps/room2 instead: same driver/lidar/mux, AMCL + Nav2.
+#   tools/map_session.sh --nav room2 [x,y,yaw]   navigate on ~/maps/room2 instead: same driver/lidar/mux, AMCL + Nav2, and rviz2 opens on the map.
 #                                  Put the robot where the mapping run started (initial pose 0,0,0) or pass x,y,yaw.
 # Logs: /tmp/map_session/*.log. Come back to the start spot before you quit (loop closure).
 NAV=""; [ "${1:-}" = "--nav" ] && { NAV=1; shift; }
@@ -38,6 +38,7 @@ if ! timeout 10 ros2 topic echo --once /scan --field header.frame_id > /dev/null
 fi
 echo "/scan OK"
 if [ -n "$NAV" ]; then
+  start rviz 34 rviz2 -d tools/rviz/edu_view.rviz      # the map, costmaps, scan and cameras: check the map and the initial pose (2D Pose Estimate if the scan does not sit on the walls)
   echo "navigating on $NAME, initial pose $POSE. Send goals from the dashboard/BT, Ctrl-C to stop everything."
   trap 'tools/stop_all.sh; exit 0' INT TERM
   while :; do sleep 1; done

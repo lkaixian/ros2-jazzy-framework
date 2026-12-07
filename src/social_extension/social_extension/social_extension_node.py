@@ -11,7 +11,7 @@ from std_msgs.msg import Bool, String
 from std_srvs.srv import Trigger
 
 from face_recognition.gallery import valid_name
-from social_extension.answers import (extract_age, extract_drink, extract_gender, extract_items, extract_name, extract_place, heard_any, is_no,
+from social_extension.answers import (extract_age, extract_drink, extract_gender, extract_interest, common_interest, extract_items, extract_name, extract_place, heard_any, is_no,
                                          is_yes)
 from social_extension.vocab import load_vocab
 
@@ -47,7 +47,7 @@ class SocialExtension(ExtensionExecutor):
         self.stop = self.create_client(Trigger, p('stop_service'))
         self.enroll = self.create_client(Enroll, p('enroll_service'))
         self.enroll_arm = self.create_client(Enroll, p('enroll_arm_service'))      # EnrollFace source=arm: the arm camera, while the arm is tilted up at the guest
-        self.handlers = {'Speak': self._speak, 'EnrollFace': self._enroll, 'ExtractOrder': self._extract_order, 'IsSet': self._is_set, 'AppendText': self._append, 'IsEmpty': self._is_empty,
+        self.handlers = {'Speak': self._speak, 'EnrollFace': self._enroll, 'ExtractOrder': self._extract_order, 'IsSet': self._is_set, 'CommonInterest': self._common_interest, 'AppendText': self._append, 'IsEmpty': self._is_empty,
                          'WaitForTranscript': self._listen, 'ExtractAnswer': self._extract,
                          'DetectSound': self._detect_sound, 'WaitForPhrase': self._wait_phrase}
         # latched flag: tells transcript_to_task to keep this answer out of bt/task
@@ -144,11 +144,11 @@ class SocialExtension(ExtensionExecutor):
             return (True, 'yes', {'out_value': 'yes'}) if is_yes(text) else (False, f'not a yes: {text!r}')
         if kind == 'anything':     # 'Is there anything else?': succeeds on an answer that adds something, fails on no / nothing / that's all / not heard
             return (False, f'nothing more: {text!r}') if is_no(text) else (True, 'more', {'out_value': text.strip()})
-        if kind not in ('name', 'drink', 'place', 'age', 'gender'):
-            return False, "kind must be 'name', 'drink', 'place', 'age', 'gender', 'yes' or 'anything'"
+        if kind not in ('name', 'drink', 'interest', 'place', 'age', 'gender'):
+            return False, "kind must be 'name', 'drink', 'interest', 'place', 'age', 'gender', 'yes' or 'anything'"
         v = self.vocab
         value = {'name': lambda t: extract_name(t, v['names'], v['strict_names'], v['snap_names']), 'drink': lambda t: extract_drink(t, v['drinks'], v['snap_drinks']),
-                 'place': extract_place, 'age': extract_age, 'gender': extract_gender}[kind](text)
+                 'interest': extract_interest, 'place': extract_place, 'age': extract_age, 'gender': extract_gender}[kind](text)
         if not value:
             return False, f'no {kind} found in {text!r}'
         return True, f'{kind}: {value}', {'out_value': value}
@@ -162,6 +162,11 @@ class SocialExtension(ExtensionExecutor):
         a, b = ports.get('text', '').strip(), ports.get('add', '').strip()
         joined = f'{a} and {b}' if a and b else a or b
         return True, joined, {'out_text': joined}
+
+    def _common_interest(self, ports, ctl):
+        """Succeeds with out_text = a sentence naming an interest that two or more of the people (a / b / c, each with its interest) share; fails when nobody shares one."""
+        text = common_interest([(ports.get(k, '').strip(), ports.get(f'{k}_interest', '').strip()) for k in 'abc'])
+        return (True, text, {'out_text': text}) if text else (False, 'no shared interest')
 
     def _is_empty(self, ports, ctl):
         v = ports.get('value', '')

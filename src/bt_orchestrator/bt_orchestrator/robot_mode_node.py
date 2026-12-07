@@ -22,16 +22,16 @@ class RobotModeNode(Node):
     def __init__(self):
         super().__init__('robot_mode_node')
         for k, v in dict(required=['executor', 'llm'], init_timeout_sec=60.0, teleop_hold_sec=1.0, battery_clear_sec=15.0,
-                         mission_budget_sec=0.0, period_sec=0.5).items():
+                         mission_budget_sec=0.0, period_sec=0.5, bump_grace_sec=0.0).items():
             self.declare_parameter(k, v)
         p = lambda k: self.get_parameter(k).value  # noqa: E731
-        self.fsm = ModeFsm(p('required'), p('init_timeout_sec'), p('teleop_hold_sec'), p('battery_clear_sec'), p('mission_budget_sec'))
+        self.fsm = ModeFsm(p('required'), p('init_timeout_sec'), p('teleop_hold_sec'), p('battery_clear_sec'), p('mission_budget_sec'), p('bump_grace_sec'))
         for name in p('required'):
             if name == 'executor':
                 continue
             topic, typ, qos = SIGNALS[name]            # an unknown name stops the node: a typo must not silently skip a check
             self.create_subscription(typ, topic, lambda _m, n=name: self.fsm.heard(n), qos)
-        self.create_subscription(String, 'safety/stop_state', lambda m: self.fsm.on_stop_state(m.data),
+        self.create_subscription(String, 'safety/stop_state', lambda m: self.fsm.on_stop_state(m.data, self.now()),
                                  QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL))   # latched by the mux: a late start still learns it
         self.create_subscription(String, 'safety/battery', self._on_battery, 10)
         self.create_subscription(Twist, 'teleop/cmd_vel', lambda _m: self.fsm.on_teleop(self.now()), 10)

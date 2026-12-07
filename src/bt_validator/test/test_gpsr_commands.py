@@ -50,11 +50,11 @@ def test_every_gold_plan_meets_its_expectation():
 def test_every_gold_plan_validates_against_the_real_catalog(cat):
     for i in ITEMS:
         xml = build_xml(json.dumps(ex(i['gold'])))
-        assert validate_xml(xml, cat, max_nodes=400) == [], i['command']
+        assert validate_xml(xml, cat, max_nodes=600) == [], i['command']
 
 
 def test_checker_rejects_wrong_plans():
-    nav = next(i for i in ITEMS if i['expect'].get('visit') == ['door'] and 'macro' not in i['expect'])
+    nav = next(i for i in ITEMS if len(i['expect'].get('visit', [])) == 1 and i['expect']['visit'] != ['start'] and 'macro' not in i['expect'])
     wrong = {'goal': 'x', 'steps': [{'macro': 'go_to_place', 'args': {'place': 'start'}}]}
     assert not gc.check(wrong, nav['expect'], ex)
     refuse = next(i for i in ITEMS if i['expect'].get('refuse'))

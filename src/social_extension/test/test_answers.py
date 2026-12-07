@@ -67,6 +67,15 @@ def test_drinks_snap_to_the_list_but_an_unlisted_drink_is_kept():
     assert extract_drink('I like green tea', drinks) == 'green tea' and extract_drink('I like green tea') == 'green tea'
 
 
+def test_old_drink_names_become_the_final_ones():
+    from social_extension.answers import extract_drink
+    d = ['black tea', 'coke', 'green tea', 'kopi-o', 'latte', 'mix juice', 'mountain dew', 'orange juice', 'water']
+    assert extract_drink('jasmine green tea please', d) == 'green tea' and extract_drink('I would like a coffee', d) == 'kopi-o'
+    assert extract_drink('black coffee', d) == 'kopi-o' and extract_drink('some juice', d) == 'mix juice' and extract_drink('orange juice', d) == 'orange juice'
+    assert extract_drink('a coke please', d) == 'coke' and extract_drink('coca cola', d) == 'coke'
+    assert extract_drink('kopi-o', d) == 'kopi-o' and extract_drink('black tea', d) == 'black tea'
+
+
 def test_gender_from_the_words_a_guest_would_use_and_nothing_when_unclear():
     from social_extension.answers import extract_gender
     assert extract_gender('I am a woman') == 'woman' and extract_gender('male') == 'man' and extract_gender('She is a girl') == 'woman'
@@ -75,10 +84,10 @@ def test_gender_from_the_words_a_guest_would_use_and_nothing_when_unclear():
 
 def test_a_public_persons_name_is_kept_as_heard_when_snapping_names_is_off():
     from social_extension.answers import extract_name
-    names = ['liam', 'noah', 'laura']
-    assert extract_name('my name is lia', names, snap=False) == 'lia'                 # not turned into liam
-    assert extract_name('my name is lia', names, snap=True) == 'liam'                  # the old behaviour, when switched on
-    assert extract_name('uh noah please', names, snap=False) == 'noah'                 # a listed name is still taken exactly
+    names = ['nina', 'mateo', 'maya']
+    assert extract_name('my name is nin', names, snap=False) == 'nin'                 # not turned into nina
+    assert extract_name('my name is nin', names, snap=True) == 'nina'                  # the old behaviour, when switched on
+    assert extract_name('uh mateo please', names, snap=False) == 'mateo'                 # a listed name is still taken exactly
     assert extract_name('my name is zebedee', names, snap=False) == 'zebedee'          # any word is a name
 
 
@@ -86,7 +95,7 @@ def test_the_default_vocabulary_has_the_listed_names_and_drinks_and_keeps_any_ot
     import os
     from social_extension.vocab import load_vocab
     v = load_vocab(os.path.join(os.path.dirname(__file__), '..', '..', 'framework_bringup', 'param', 'vocab.yaml'))
-    assert 'liam' in v['names'] and 'isabella' in v['names'] and len(v['names']) == 15 and 'root beer' in v['drinks'] and len(v['drinks']) == 10
+    assert v['names'] == ['adrian', 'amara', 'chloe', 'elias', 'issac', 'julian', 'maya', 'mateo', 'nina', 'sofia'] and v['drinks'] == ['black tea', 'coke', 'green tea', 'kopi-o', 'latte', 'mix juice', 'mountain dew', 'orange juice', 'water']
     assert v['snap_names'] is False and v['strict_names'] is False
 
 
@@ -102,7 +111,7 @@ def test_the_drink_is_the_drink_not_the_verb_phrase_round_it():
 def test_a_sentence_that_is_not_a_name_gives_no_name():
     from social_extension.answers import extract_name
     assert extract_name("I'm not sure what it is.") == ''
-    assert extract_name("I'm sorry") == '' and extract_name('Hi, my name is Liam.') == 'liam'
+    assert extract_name("I'm sorry") == '' and extract_name('Hi, my name is Nina.') == 'nina'
 
 
 def test_order_items_are_the_menu_phrases_heard_in_spoken_order_at_most_three():
@@ -117,3 +126,25 @@ def test_anything_else_answers():
     from social_extension.answers import is_no
     assert all(is_no(t) for t in ('no', 'No thanks', "that's all", 'nothing else', 'nope', ''))
     assert not any(is_no(t) for t in ('a coke please', 'yes', 'yes and no sugar', 'a sandwich and a juice'))
+
+
+def test_interest_is_only_one_of_the_eight_fixed_ones_never_what_was_heard():
+    from social_extension.answers import INTERESTS, extract_interest
+    assert len(INTERESTS) == 8
+    assert extract_interest('I really like hiking, to be honest.') == 'hiking'
+    assert extract_interest('science fiction!') == 'science fiction'
+    assert extract_interest('gardning') == 'gardening'
+    assert extract_interest('I collect stamps') == '' and extract_interest('') == '' and extract_interest('basketball') == ''
+
+
+def test_common_interest_names_who_shares_one_and_is_silent_otherwise():
+    from social_extension.answers import common_interest
+    assert common_interest([('Maya', 'hiking'), ('Nina', 'hiking'), ('John', 'cooking')]) == 'Maya and Nina both like hiking.'
+    assert common_interest([('Maya', 'hiking'), ('Nina', 'cooking'), ('John', 'hiking')]) == 'Maya and John both like hiking.'
+    assert common_interest([('A', 'football'), ('B', 'football'), ('C', 'football')]) == 'A, B and C all like football.'
+    assert common_interest([('Maya', 'hiking'), ('Nina', ''), ('John', '')]) == '' and common_interest([('Maya', ''), ('Nina', '')]) == ''
+
+
+@pytest.mark.parametrize('said', ['I like copy oh', 'Copy O please', 'kopi oh', 'Coffee O', 'my drink is kopio'])
+def test_kopi_o_heard_the_english_way_is_still_kopi_o(said):
+    assert extract_drink(said, ['kopi-o', 'water']) == 'kopi-o'

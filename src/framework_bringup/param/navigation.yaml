@@ -23,7 +23,7 @@ static_tf:
     child: laser
     x: 0.15                       # WALL TEST: lidar 41.2 cm from a wall, robot front edge ~40 cm (+-2): x = 17.6 + D - 41.2 (D=37..40 -> 14..16 cm)
     y: 0.00                       # on the centreline (by eye)
-    z: 0.14                       # measured: Kobuki 10.5 cm + lidar head ~3.5 cm (scan plane ~ the head); 2D mapping barely depends on it
+    z: 0.22                       # was 0.14 (measured: Kobuki 10.5 cm + lidar head ~3.5 cm); lidar raised by 8 cm. 2D mapping barely depends on it
     roll: 0.0
     pitch: 0.0
     yaw: 3.1416                   # MEASURED: lidar 0 deg points to the robot's rear (hand over the front -> blind rear arc, centre bumper hit)

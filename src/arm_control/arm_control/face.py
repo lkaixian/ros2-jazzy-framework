@@ -27,3 +27,19 @@ def turn_to_face(x, y, y_target, pivot_x=0.16, max_turn=0.6, dead_band=0.05):
     if abs(a) > max_turn:
         return None
     return 0.0 if abs(a) < dead_band else a
+
+
+def forward_to_reach(x, y, turn, pivot_x=0.16, reach_x=0.30, max_m=1.0, dead_band=0.03):
+    """How far (m) the base must drive straight ahead, after turning by `turn`, so an object at arm-frame (x, y)
+    lies `reach_x` ahead of the arm base; 0.0 inside `dead_band` or when it is already nearer (the arm's own workspace check
+    refuses one too near); None when it needs more than `max_m`."""
+    ahead = math.cos(turn) * (x + pivot_x) + math.sin(turn) * y - pivot_x
+    d = ahead - reach_x
+    if d > max_m:
+        return None
+    return 0.0 if d < dead_band else d
+
+
+def nearest_bearing(centres_x, width, near):
+    """Index of the detection whose centre column is closest to bearing `near` (-1 = left edge .. 1 = right edge)."""
+    return min(range(len(centres_x)), key=lambda i: abs((centres_x[i] - width / 2) / (width / 2) - near))

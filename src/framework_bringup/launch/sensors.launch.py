@@ -98,7 +98,7 @@ def _actions(context):
         out += _camera(context)
     if flag(context, 'enable_oak'):
         out += _oak(context)
-    if flag(context, 'depth_scan'):
+    if flag(context, 'depth_scan') and os.environ.get('DEPTH_LIDAR') != '1':      # (DEPTH_LIDAR=1 already publishes the same image as /scan)
         out += _depth_scan(context, cfg)
     return out
 
@@ -110,8 +110,8 @@ def generate_launch_description():
         DeclareLaunchArgument('enable_camera', default_value='true'),
         DeclareLaunchArgument('enable_oak', default_value='false',
                               description='the arm camera (Luxonis OAK-D-LITE, param/oak.yaml)'),
-        DeclareLaunchArgument('depth_scan', default_value='false',
-                              description='publish /depth_scan from the RealSense depth image'),
+        DeclareLaunchArgument('depth_scan', default_value='true',
+                              description='publish /depth_scan from the RealSense depth image: the second (2.5D) obstacle source RetraceTrail uses next to the lidar'),
         *declare_overrides('lidar_port', 'lidar_frame'),
         OpaqueFunction(function=_actions),
     ])

@@ -72,6 +72,15 @@ class ScanGuard:
             return hi if d is None else d
         return 1 if room(0.9) >= room(-0.9) else -1
 
+    def room(self, bearing, half=0.4):
+        """Free distance (m) along `bearing` (rad in the base frame, + = left) within +-half rad: inf when nothing is there; 0.0 with no fresh scan
+        while required (never drive blind), inf when not required."""
+        if self.scan is None or self.clock() - self.t > self.stale:
+            return 0.0 if self.required else math.inf
+        s = self.scan
+        d = min_range_in_sector(s.ranges, s.angle_min, s.angle_increment, bearing - self.yaw_offset, half, max(s.range_min, 0.05), s.range_max or 12.0)
+        return math.inf if d is None else d
+
     def too_close(self, clearance):
         """Turning in place sweeps the whole footprint: the nearest valid beam in ANY direction closer than `clearance` m
         (None = clear, or guard off with clearance <= 0, or no fresh scan and not required)."""

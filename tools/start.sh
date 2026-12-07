@@ -7,8 +7,8 @@
 #                                          storing_groceries clean_the_table give_me_a_hand robocup
 #   tools/start.sh stop                    stop everything this project started (tools/stop_all.sh)
 #   edu_reception needs the map and the host facts announced before the test (given on the command line, checked before anything starts):
-#     tools/start.sh task edu_reception --move --rviz --map ~/maps/roomtest_clean.yaml --pose 0.56,-2.63,1.52 --host John --drink milk --pron he
-#   --map FILE (a Nav2 map yaml; required) --pose x,y,yaw (initial pose) --host NAME --drink DRINK --pron he|she|they; any other `name:=value` goes to the launch as it is.
+#     tools/start.sh task edu_reception --move --rviz --map ~/maps/roomtest_clean.yaml --pose 0.56,-2.63,1.52 --host David --drink coke --pron he --interest photography
+#   --map FILE (a Nav2 map yaml; required) --pose x,y,yaw (initial pose) --host NAME --drink DRINK --pron he|she|they --interest INTEREST (the host's, one of the 8 fixed ones; default none); any other `name:=value` goes to the launch as it is.
 # --rviz on any of them also opens rviz2 with the map, costmaps, lidar scan and every camera image (tools/rviz/edu_view.rviz).
 # --list on any of them prints the commands and starts nothing.
 # --move runs the task with dry_run:=false (the base and the extensions WILL command hardware) and asks you to type go. The arm's own switch is
@@ -21,13 +21,13 @@ mode=${1:-}
 [ $# -gt 0 ] && shift
 task=""
 if [ "$mode" = task ]; then task=${1:-}; [ $# -gt 0 ] && shift; fi
-LIST="" MOVE="" OAK="" RVIZ="" DEPTHLIDAR="" MAP="" POSE="" HOST="" DRINK="" PRON="he" PASS=()
+LIST="" MOVE="" OAK="" RVIZ="" DEPTHLIDAR="" MAP="" POSE="" HOST="" DRINK="" PRON="he" INTEREST="none" PASS=()
 while [ $# -gt 0 ]; do
   case $1 in
     --list) LIST=1 ;; --move) MOVE=1 ;; --depth-lidar) DEPTHLIDAR=1 ;; --oak) OAK=1 ;; --rviz) RVIZ=1 ;;
-    --map|--pose|--host|--drink|--pron)
+    --map|--pose|--host|--drink|--pron|--interest)
       [ $# -ge 2 ] || { echo "$1 needs a value" >&2; exit 2; }
-      case $1 in --map) MAP=$2 ;; --pose) POSE=$2 ;; --host) HOST=$2 ;; --drink) DRINK=$2 ;; --pron) PRON=$2 ;; esac
+      case $1 in --map) MAP=$2 ;; --pose) POSE=$2 ;; --host) HOST=$2 ;; --drink) DRINK=$2 ;; --pron) PRON=$2 ;; --interest) INTEREST=$2 ;; esac
       shift ;;
     *:=*) PASS+=("$1") ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
@@ -56,9 +56,7 @@ if [ "$mode" = task ] && [ -n "$MOVE" ] && [ -z "$LIST" ] && [ -z "$DEPTHLIDAR" 
   python3 "$here/lidar_check.py" >/tmp/robot_start_lidar_check.txt 2>&1 || { cat /tmp/robot_start_lidar_check.txt >&2; echo "the lidar check failed (LIDAR_CHECK=0 starts anyway)." >&2; exit 1; }
 fi
 
-case $task in edu_luggage|help_me_carry) export OBJECT_CONF=${OBJECT_CONF:-0.25} ;; esac     # the detector calls a black paper bag 'laptop' 0.32 / 'suitcase' 0.12: the default 0.4 never reports it (the bag labels are in luggage_round)
-world=$repo/models/yolov8x-worldv2-bag.pt   # COCO + 'black paper bag' (tools/bake_world.py): the bag scores 0.80 there (laptop 0.32 in yolo26s); used only when the file is there
-case $task in edu_luggage|help_me_carry) if [ -z "${OBJECT_WORLD_MODEL:-}" ] && [ -f "$world" ]; then export OBJECT_WORLD_MODEL=$world; fi ;; esac
+case $task in edu_luggage|help_me_carry) export OBJECT_CONF=${OBJECT_CONF:-0.25}; [ -f "$repo/models/paperbag.pt" ] && export OBJECT_MODEL=${OBJECT_MODEL:-$repo/models/paperbag.pt} ;; esac     # the detector calls a black paper bag 'laptop' 0.32 / 'suitcase' 0.12: the default 0.4 never reports it (the bag labels are in luggage_round)
 
 estop_port() {
   if [ -n "${ESTOP_PORT:-}" ]; then echo "$ESTOP_PORT"
@@ -83,7 +81,8 @@ if [ "$mode" = task ]; then
     [ -n "$HOST" ] && [ -n "$DRINK" ] || { echo "edu_reception needs --host NAME and --drink DRINK (announced 2 h before the test)" >&2; exit 2; }
     [[ $HOST =~ ^[A-Za-z][A-Za-z\ -]{0,30}$ && $DRINK =~ ^[A-Za-z][A-Za-z\ -]{0,30}$ ]] || { echo "--host / --drink: letters, spaces and - only" >&2; exit 2; }
     case $PRON in he|she|they) ;; *) echo "--pron: he, she or they" >&2; exit 2 ;; esac
-    LAUNCH_ARGS+=" start_spec:='{\"goal\":\"edu reception task\",\"steps\":[{\"macro\":\"hric_round\",\"args\":{\"host\":\"$HOST\",\"host_drink\":\"$DRINK\",\"host_pron\":\"$PRON\",\"living_place\":\"living_room\"}}]}'"
+    case $INTEREST in none|gardening|"science fiction"|cooking|hiking|photography|"classical music"|"board games"|football) ;; *) echo "--interest: one of the 8 fixed interests (or leave it out)" >&2; exit 2 ;; esac
+    LAUNCH_ARGS+=" start_spec:='{\"goal\":\"edu reception task\",\"steps\":[{\"macro\":\"hric_round\",\"args\":{\"host\":\"$HOST\",\"host_drink\":\"$DRINK\",\"host_pron\":\"$PRON\",\"host_interest\":\"$INTEREST\",\"living_place\":\"livingroom_door\"}}]}'"
   elif [ -n "$HOST$DRINK" ]; then
     echo "--host / --drink / --pron only apply to edu_reception" >&2; exit 2
   fi
@@ -113,12 +112,14 @@ case $mode in
       if [ "${NO_ARM:-0}" = 1 ]; then echo "NO_ARM=1: the arm driver is NOT started (arm steps fail at once and the plans skip them)" >&2; continue_without_arm=1; fi
       NOTES+=("the arm driver starts with this task (tools/arm/arm_up.sh): Ctrl+C parks the arm first, which can take up to 2 minutes: do not unplug or cut the 12 V until 'stopped'; the arm still only moves when live: true")
       [ -z "${continue_without_arm:-}" ] && add arm_up "tools/arm/arm_up.sh" ;; esac
+    case $task in receptionist|edu_reception) [ -f "$repo/models/drinks.pt" ] && add drinks "ros2 run object_detection object_detection_node --ros-args -r __node:=drink_detection -r objects:=/drinks/objects -r detections/image:=/drinks/image -r object_detection/classes:=/drinks/classes -p model:=$repo/models/drinks.pt -p class_rename:=black_coffee:kopi_o,jasmine_green_tea:green_tea,juice:mix_juice -p image_topic:=$([ $task = edu_reception ] && echo /arm_cam/rgb/image_raw\ -p\ rotate:=180 || echo /camera/camera/color/image_raw)" ;; esac     # a second detector for the nine FINAL drink classes (the ten of the model drinkslatest.pt, jasmine green tea merged into green tea, black coffee = kopi_o, juice = mix_juice): the main one keeps its COCO classes (chairs and couches for the seats)
     add "$task" "ros2 launch framework_bringup $task.launch.py dry_run:=$([ -n "$MOVE" ] && echo false || echo true)$LAUNCH_ARGS" ;;
   *) sed -n 2,12p "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
 
 [ -n "$RVIZ" ] && add rviz "rviz2 -d $repo/tools/rviz/edu_view.rviz"     # map + costmaps + scan + every camera (tools/rviz/edu_view.rviz)
 [ -n "$RVIZ" ] && case $task in edu_luggage|help_me_carry) add followview "python3 $repo/tools/follow_view.py"; add followrqt "ros2 run rqt_image_view rqt_image_view /follow/view" ;; esac     # who it follows: the followed person boxed green
+[ -n "$RVIZ" ] && [ "$task" = restaurant ] && { add waveview "python3 $repo/tools/wave_view.py"; add waverqt "ros2 run rqt_image_view rqt_image_view /wave/view"; }     # who has a hand up: green box (the IsPersonWaving test)
 [ -n "$RVIZ" ] && [ "$task" = edu_reception ] && { add seatview "python3 $repo/tools/seat_view.py $HOST"; add seatrqt "ros2 run rqt_image_view rqt_image_view /seats/view"; add armview "python3 $repo/tools/arm_view.py"; add armrqt "ros2 run rqt_image_view rqt_image_view /arm/view"; }     # which seats are free (green) / occupied (red)
 for n in "${NOTES[@]:-}"; do [ -n "$n" ] && echo "NOTE: $n"; done
 for i in "${!NAMES[@]}"; do printf '%-9s %s\n' "${NAMES[$i]}" "${CMDS[$i]}"; done

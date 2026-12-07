@@ -70,7 +70,7 @@ bt_navigator:
     error_code_names: [compute_path_error_code, follow_path_error_code]
 controller_server:
   ros__parameters:
-    controller_frequency: 10.0            # was 20: half the commands to the Kobuki and half the CPU for the controller; 0.25 m/s moves 2.5 cm per cycle
+    controller_frequency: 10.0
     costmap_update_timeout: 0.3
     min_x_velocity_threshold: 0.001
     min_y_velocity_threshold: 0.5
@@ -100,7 +100,7 @@ controller_server:
       max_angular_accel: 2.0
       simulate_ahead_time: 1.0
       rotate_to_goal_heading: true     # a place has a heading (places.yaml yaw): without this the robot arrived facing the wrong way and never finished (help_me_carry_sim_test)
-      desired_linear_vel: 0.25
+      desired_linear_vel: 0.40
       lookahead_dist: 0.5
       min_lookahead_dist: 0.3
       max_lookahead_dist: 0.9
@@ -115,7 +115,7 @@ controller_server:
       regulated_linear_scaling_min_radius: 0.6
       regulated_linear_scaling_min_speed: 0.1
       use_cost_regulated_linear_velocity_scaling: true
-      cost_scaling_dist: 0.45               # must not exceed the costmap inflation_radius (0.45)
+      cost_scaling_dist: 0.45               # must not exceed the costmap inflation_radius (0.45); a gentle slope keeps paths off walls
       cost_scaling_gain: 1.0
       allow_reversing: false
       use_rotate_to_heading: true
@@ -132,11 +132,11 @@ local_costmap:
       width: 3
       height: 3
       resolution: 0.05
-      robot_radius: 0.18
+      footprint: "[[0.00, -0.18], [0.07, -0.17], [0.30, -0.10], [0.30, 0.10], [0.07, 0.17], [0.00, 0.18], [-0.23, 0.18], [-0.23, -0.18]]"   # Kobuki circle (r 0.18), the folded arm 0.30 m ahead (max 12 cm beyond the circle; half-width 0.10 is an ASSUMPTION) and the laptop behind: edges tangent to the circle at y=+-0.18, rear edge at x=-0.23
       plugins: [obstacle_layer, inflation_layer]
       inflation_layer:
         plugin: nav2_costmap_2d::InflationLayer
-        cost_scaling_factor: 3.0
+        cost_scaling_factor: 4.0
         inflation_radius: 0.45
       static_layer:
         plugin: nav2_costmap_2d::StaticLayer
@@ -145,7 +145,7 @@ local_costmap:
       obstacle_layer:
         plugin: nav2_costmap_2d::ObstacleLayer
         enabled: true
-        observation_sources: scan
+        observation_sources: scan depth_scan      # the depth camera as a second obstacle source (needs sensors.launch depth_scan:=true, now the default): things the lidar's one plane misses; the GLOBAL costmap keeps the lidar only so the map is not polluted
         scan:
           topic: /scan_filtered     # scan_mask_node: /scan minus the beams on the robot's own body
           max_obstacle_height: 2.0
@@ -173,7 +173,7 @@ global_costmap:
       publish_frequency: 1.0
       global_frame: map
       robot_base_frame: base
-      robot_radius: 0.18
+      footprint: "[[0.00, -0.18], [0.07, -0.17], [0.30, -0.10], [0.30, 0.10], [0.07, 0.17], [0.00, 0.18], [-0.23, 0.18], [-0.23, -0.18]]"   # Kobuki circle (r 0.18), the folded arm 0.30 m ahead (max 12 cm beyond the circle; half-width 0.10 is an ASSUMPTION) and the laptop behind: edges tangent to the circle at y=+-0.18, rear edge at x=-0.23
       resolution: 0.05
       track_unknown_space: true
       plugins: [static_layer, obstacle_layer, inflation_layer]
@@ -206,7 +206,7 @@ global_costmap:
         map_subscribe_transient_local: true
       inflation_layer:
         plugin: nav2_costmap_2d::InflationLayer
-        cost_scaling_factor: 3.0
+        cost_scaling_factor: 4.0
         inflation_radius: 0.45
       always_send_full_costmap: true
 map_saver:
@@ -279,7 +279,7 @@ velocity_smoother:
     stamp_smoothed_velocity_with_smoothing_time: false
     scale_velocities: false
     feedback: OPEN_LOOP
-    max_velocity: [0.3, 0.0, 1.0]
+    max_velocity: [0.4, 0.0, 1.0]
     min_velocity: [-0.15, 0.0, -1.0]
     max_accel: [1.0, 0.0, 2.5]
     max_decel: [-1.0, 0.0, -2.5]

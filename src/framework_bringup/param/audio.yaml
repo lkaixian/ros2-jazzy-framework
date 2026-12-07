@@ -65,6 +65,14 @@ tts_node:
     kokoro_voices: ""
     kokoro_speed: 1.15
     kokoro_lang: en-us
+    preload:               # kokoro: synthesised at start so these play with no delay; the text must equal the macro's Speak text exactly
+      - "Someone opened the door. I will take a look and invite the customer."
+      - "Alright, let's head to the living room."
+      - "I see someone who wants to place an order. I am coming."
+      - "Is there anything else?"
+      - "The task has started."
+      - "Customers, please raise your hand high if you would like to place an order."
+      - "Barman, the order is not on my tray yet. Please say order ready when it is."
 
 plan_announcer_node:
   ros__parameters:
