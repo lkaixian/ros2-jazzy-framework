@@ -13,7 +13,7 @@ env.sh
 models/
 bt_dataset/
 bt_slm_model/
-.claude/
+.claude/settings.local.json
 bt_dataset_small/
 finetune.log
 bt_dataset_v2/
