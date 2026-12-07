@@ -57,3 +57,11 @@ def test_rotate_by_including_multi_turn(r):
 
 def test_wrap():
     assert abs(wrap(3 * math.pi) - math.pi) < 1e-9 or abs(wrap(3 * math.pi) + math.pi) < 1e-9
+
+
+def test_rotate_keeps_a_minimum_speed_near_the_target_and_stops_in_tolerance():
+    lim = Limits(min_w=0.2)
+    r = RotateBy(0.0, 0.31, lim)
+    assert r.step((0, 0, 0.27))[1] == 0.2            # 0.04 rad left: P term alone would give 0.06
+    assert r.step((0, 0, 0.30))[2]                   # inside tol
+    assert RotateBy(0.0, -0.31, lim).step((0, 0, -0.27))[1] == -0.2

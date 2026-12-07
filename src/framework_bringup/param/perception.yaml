@@ -5,11 +5,12 @@
 
 object_detection_node:
   ros__parameters:
-    model: yolo11n.pt
+    model: yolo26s.pt
     openvino: false
     conf: 0.4
     device: ""              # "" = auto, "cpu", "0" (GPU)
     image_topic: ""         # "" = open the webcam
+    rotate: 0               # degrees (0/90/180/270) to turn this node's input upright; the arm eye (OAK) is mounted upside down: 180
     raw_topic: /camera/image_raw   # also publish the raw webcam frames (person_detection reads them)
     camera_index: 0
     rate_hz: 30.0
@@ -19,11 +20,12 @@ object_detection_node:
 
 person_detection_node:
   ros__parameters:
-    model: yolo11n-pose.pt  # yolo11n.pt for boxes only
+    model: yolo26s-pose.pt  # yolo26s.pt for boxes only
     openvino: false
     conf: 0.4
     device: ""
     image_topic: /camera/image_raw   # raw webcam frames from object_detection_node (raw_topic); "" = open the webcam here
+    rotate: 0               # degrees (0/90/180/270) to turn this node's input upright; the arm eye (OAK) is mounted upside down: 180
     image_out: detections/person_image
     camera_index: 0
     rate_hz: 30.0
@@ -31,21 +33,31 @@ person_detection_node:
     publish_image: true
     frame_id: camera
     track: true
+    reid_model: auto        # stable person ids from appearance (OSNet ONNX): auto = models/reid/osnet_ain_x1_0.onnx, "" = off (then ids are the tracker's)
+    reid_sim: 0.64          # same-person score (network + colour); 0.70 split the same person on real crops, 0.64 is from a few minutes of footage: re-measure with tools/reid/compare.py
+    reid_keep_sec: 900.0
+    reid_confirm_frames: 5
+    blur_ratio: 0.6
+    colour_weight: 0.4
+    memory_topic: detections/reid_memory   # a picture of what it remembers ("" = off)
+    dump_dir: ""            # save one crop per second per person for tools/reid/compare.py
 
 face_recognition_node:
   ros__parameters:
-    model: yolo26n-face.pt  # user-supplied face weights (YOLO26n, 5 landmarks); in the repo root
+    model: yolo26s-face.pt  # face detector, 5 landmarks (akanametov/yolo-face release 1.0.0, GPL-3.0); in the repo root. yolo26n-face.pt = lighter
+    arm_image_topic: /arm_cam/rgb/image_raw   # EnrollFace source=arm: faces from the arm camera (only runs when the OAK publishes), turned upright by arm_image_rotate
     openvino: false
     conf: 0.4
     device: ""
     image_topic: /camera/image_raw   # raw webcam frames (object_detection_node raw_topic); "" = open the webcam here
+    rotate: 0               # degrees (0/90/180/270) to turn this node's input upright; the arm eye (OAK) is mounted upside down: 180
     image_out: detections/face_image
     camera_index: 0
     rate_hz: 30.0
     show: false
     publish_image: true
     frame_id: camera
-    embed_model: yolo11n-cls.pt
+    embed_model: yolo26n-cls.pt
     gallery_dir: faces      # one <name>.npy per identity
     threshold: 0.6          # cosine similarity needed to name a face
     publish_embedding: true # required by the BT node ExtractFaceFeature

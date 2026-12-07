@@ -19,6 +19,12 @@ class Limits:
     kw: float = 1.5
     yaw_tol: float = 0.05
     align_rad: float = 0.5     # drive only when heading error is below this
+    min_w: float = 0.0         # rad/s floor while turning: a pure P term crawls below the Kobuki's dead band (0.31 rad took 13 s)
+
+
+def spin(err, lim, wmax):
+    w = max(abs(lim.kw * err), min(lim.min_w, wmax))
+    return math.copysign(min(w, wmax), err)
 
 
 def goto_step(pose, goal_xy, goal_yaw, tol, lim, max_v=None):
@@ -37,7 +43,7 @@ def goto_step(pose, goal_xy, goal_yaw, tol, lim, max_v=None):
     err = wrap(goal_yaw - yaw)
     if abs(err) <= lim.yaw_tol:
         return 0.0, 0.0, True
-    return 0.0, clamp(lim.kw * err, lim.max_w), False
+    return 0.0, spin(err, lim, lim.max_w), False
 
 
 class DriveDistance:
@@ -66,4 +72,4 @@ class RotateBy:
         remaining = self.target - self.acc
         if abs(remaining) <= self.tol:
             return 0.0, 0.0, True
-        return 0.0, clamp(self.lim.kw * remaining, self.wmax), False
+        return 0.0, spin(remaining, self.lim, self.wmax), False

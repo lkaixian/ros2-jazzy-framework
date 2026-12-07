@@ -21,6 +21,10 @@ setup(
             'cmd_vel_mux_node = bt_common.cmd_vel_mux:main',
             'battery_guard_node = bt_common.battery_guard:main',
             'scan_mask_node = bt_common.scan_mask:main',
+            'terrain_node = bt_common.terrain_node:main',
+            'person_guard_node = bt_common.person_guard:main',
+            'board_guard_node = bt_common.board_guard:main',
+            'depth_cloud_node = bt_common.depth_cloud:main',
         ],
     },
 )

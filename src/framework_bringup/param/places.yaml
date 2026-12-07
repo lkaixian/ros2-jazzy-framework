@@ -3,9 +3,35 @@
 # door at x=5, y 2.2..3.6) - REPLACE them with places from your own map (read a pose with
 #   ros2 run tf2_ros tf2_echo map base
 # or use rviz "2D Goal Pose"). Names: letters, digits, underscore, hyphen. yaw in radians.
+# A REGION instead of a point: `room: {polygon: [[x, y], [x, y], [x, y], ...]}` (map frame, 3+ corners; or stand at each corner and run `python3 tools/place_here.py --corner room`).
+# NavigateToPlace then goes to the free point deepest inside it (the next one if Nav2 cannot reach it) and ends facing the way it travelled unless the entry has a yaw.
 places:
-  start: {x: 0.5, y: 0.5, yaw: 0.0}
+  start: {x: 0.56, y: -2.63, yaw: 1.52}
   left_room: {x: 3.0, y: 3.0, yaw: 0.0}
-  door: {x: 5.05, y: 2.9, yaw: 0.0}
   right_room: {x: 9.5, y: 5.5, yaw: 1.57}
   far_corner: {x: 9.5, y: 0.5, yaw: 3.14}
+
+# RoboCup@Home 2025 arena (robocupmalaysia/at-home-2025, maps/room_names.md + location_names.md; assumed the same for 2026).
+# POSES ARE PLACEHOLDERS inside the sample map: the real ones come from the venue map on the preparation day. Never run on them.
+# Rooms
+  bedroom: {x: 2.0, y: 6.5, yaw: 0.0}
+  kitchen: {x: 2.74, y: -2.11, yaw: -1.64}   # the receptionist.yaml kitchen counter spot
+  office: {x: 2.0, y: 1.5, yaw: 0.0}
+  living_room: {x: -0.11, y: 2.29, yaw: 2.38}   # the receptionist.yaml living room spot
+# Locations ("(p)" = objects are placed there; the category it holds in brackets)
+  bed: {x: 1.5, y: 7.0, yaw: 1.57}
+  shelves: {x: 7.5, y: 7.2, yaw: 1.57}                # (p) food
+  dishwasher: {x: 9.5, y: 6.0, yaw: 0.0}
+  dining_table: {x: 9.0, y: 4.5, yaw: 1.57}           # (p) tableware
+  coffee_table: {x: 9.5, y: 2.0, yaw: 3.14}           # (p) drinks
+  office_desk: {x: 1.0, y: 1.0, yaw: 3.14}
+  office_cabinet: {x: 3.0, y: 0.8, yaw: -1.57}        # (p) snacks
+  entrance: {x: 0.6, y: 3.0, yaw: 0.0}
+  exit: {x: 11.0, y: 3.0, yaw: 0.0}
+  living_room_real: {x: 1.29, y: 1.52, yaw: 1.80}
+  bedroom_real: {x: 2.92, y: 1.71, yaw: 0.11}
+  kitchen_door_real: {x: 2.46, y: -0.62, yaw: -0.32}
+  bag_table: {x: 3.28, y: 3.94, yaw: 1.87}
+  receptionist_wait: {x: 1.14, y: 0.36, yaw: -2.72}
+  livingroom_door: {x: 1.82, y: 1.04, yaw: 2.22}
+  kitchen_drink: {x: 4.50, y: 1.44, yaw: -1.21}

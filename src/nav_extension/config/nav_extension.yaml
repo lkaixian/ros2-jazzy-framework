@@ -1,8 +1,11 @@
 extension: nav_extension
 nodes:
   NavigateToPose: {category: Action, required: [x, y], optional: [yaw, frame, timeout_ms], description: "Drive to a pose with Nav2 (path planning + obstacle avoidance). Map frame by default; if yaw is omitted the robot ends facing its direction of travel. Needs a localized robot (AMCL or SLAM)."}
-  NavigateToPlace: {category: Action, required: [place], optional: [timeout_ms], description: "Drive to a named place from param/places.yaml with Nav2."}
+  NavigateToPlace: {category: Action, required: [place], optional: [timeout_ms, spot], description: "Drive to a named place from param/places.yaml with Nav2. A region (corners saved with place_here.py --corner) goes to a free point inside it; spot=N goes to its N-th point (1-4, spread apart) and fails when there are fewer."}
   SetInitialPose: {category: Action, required: [x, y], optional: [yaw], description: "Tell AMCL where the robot is in the map (like rviz 2D Pose Estimate)."}
   ClearCostmaps: {category: Action, required: [], optional: [], description: "Clear Nav2's local and global costmaps (use after a blocked path)."}
   SaveMap: {category: Action, required: [file], optional: [overwrite], description: "Save the current map as <map_dir>/<file>.yaml/.pgm; file is a plain name; existing maps are not overwritten unless overwrite=true."}
+  GoToFrontier: {category: Action, required: [], optional: [min_dist, timeout_ms, reset], description: "Drive to the nearest edge of the explored map (free space next to unknown) at least min_dist m (default 1) away and not tried before; FAILS when nothing is left to explore. To search an unfamiliar room: GoToFrontier, look around, repeat. Needs a map that grows (slam_toolbox, the restaurant preset) and Nav2."}
+  ApproachDirection: {category: Action, required: [], optional: [radians, stop_m, max_m, timeout_ms], description: "Drive up to whatever the lidar sees in a direction (radians left of the robot's heading, e.g. FindFreeSeat out_radians) and stop stop_m (default 0.9) short of it, facing it; refuses when nothing is within max_m (default 3.5)"}
+  RememberPose: {category: Action, required: [], optional: [out_x, out_y, out_yaw], description: "Remember where the robot is in the map (x, y, yaw into the out_ ports); NavigateToPose with them drives back here later, e.g. to serve a customer."}
   IsNearPose: {category: Condition, required: [x, y], optional: [tolerance, frame], description: "True when the robot is within tolerance metres (default 0.3) of the point."}

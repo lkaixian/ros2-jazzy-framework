@@ -38,7 +38,7 @@ def ex(s):
 def test_generation_is_deterministic_and_varied():
     assert gc.generate(50, seed=1) == gc.generate(50, seed=1) and gc.generate(50, seed=1) != gc.generate(50, seed=2)
     assert len({i['command'] for i in ITEMS}) > 150                      # many different sentences
-    assert {i['category'] for i in ITEMS} == {'navigation', 'people', 'vision', 'refuse'}
+    assert {i['category'] for i in ITEMS} == {'navigation', 'people', 'vision', 'manipulate', 'refuse'}
     json.dumps(ITEMS)                                                    # plain JSON for the JSONL file
 
 
@@ -50,11 +50,11 @@ def test_every_gold_plan_meets_its_expectation():
 def test_every_gold_plan_validates_against_the_real_catalog(cat):
     for i in ITEMS:
         xml = build_xml(json.dumps(ex(i['gold'])))
-        assert validate_xml(xml, cat, max_nodes=160) == [], i['command']
+        assert validate_xml(xml, cat, max_nodes=600) == [], i['command']
 
 
 def test_checker_rejects_wrong_plans():
-    nav = next(i for i in ITEMS if i['expect'].get('visit') == ['door'] and 'macro' not in i['expect'])
+    nav = next(i for i in ITEMS if len(i['expect'].get('visit', [])) == 1 and i['expect']['visit'] != ['start'] and 'macro' not in i['expect'])
     wrong = {'goal': 'x', 'steps': [{'macro': 'go_to_place', 'args': {'place': 'start'}}]}
     assert not gc.check(wrong, nav['expect'], ex)
     refuse = next(i for i in ITEMS if i['expect'].get('refuse'))
@@ -72,7 +72,8 @@ def test_handwritten_commands_are_well_formed():
     rows = [json.loads(line) for line in open(os.path.join(ROOT, 'tools', 'gpsr', 'handwritten.jsonl')) if line.strip()]
     keys = {'visit', 'says', 'macro', 'node', 'detects', 'any_node', 'laps', 'refuse'}
     assert len(rows) >= 30 and len({r['id'] for r in rows}) == len(rows) == len({r['command'] for r in rows})
-    assert all(r['category'] in {'navigation', 'people', 'vision', 'refuse'} and r['expect'] and set(r['expect']) <= keys for r in rows)
+    cats = {'navigation', 'people', 'vision', 'manipulate', 'refuse'}
+    assert all(r['category'] in cats and r['expect'] and set(r['expect']) <= keys for r in rows)
     assert all(m in LIB for r in rows for m in [r['expect'].get('macro')] if m)
 
 
@@ -81,7 +82,7 @@ def test_no_arm_policy_matches_the_refuse_category():
     from bt_orchestrator.policy import needs_arm
     rows = [{'command': i['command'], 'category': i['category']} for i in gc.generate(600, seed=7)]
     rows += [json.loads(line) for line in open(os.path.join(ROOT, 'tools', 'gpsr', 'handwritten.jsonl')) if line.strip()]
-    bad = [(r['command'], r['category']) for r in rows if needs_arm(r['command']) != (r['category'] == 'refuse')]
+    bad = [(r['command'], r['category']) for r in rows if needs_arm(r['command']) != (r['category'] in ('refuse', 'manipulate'))]
     assert not bad, bad[:5]
 
 

@@ -1,0 +1,19 @@
+- {gripper: [0.043, 0.101, 0.088], joints: [1.276, -2.115, 1.499, 0.597], name: all4node_where_it_hit_the_intelrealsensecamera, note: '', when: '2026-11-25 21:28:03'}
+- {gripper: [-0.02, 0.1, 0.088], joints: [-4.407, -2.115, 1.499, 0.598], name: all4point_where_rotate_360_hit_the_intelrealsense, note: '', when: '2026-11-25 21:28:39'}
+- {gripper: [0.362, 0.011, -0.012], joints: [0.032, 2.04, -1.91, -0.319], name: longest_stretch_x_plane, note: '', when: '2026-11-25 21:29:30'}
+- {gripper: [0.117, -0.012, -0.272], joints: [-0.11, 2.065, -0.577, 0.132], name: lowest_point_it_can_go, note: '', when: '2026-11-25 21:29:42'}
+- {gripper: [0.058, -0.099, -0.272], joints: [-1.138, 2.065, -0.569, 0.087], name: lowest_point_can_go_plus_hit_the_board, note: '', when: '2026-11-25 21:30:02'}
+- {gripper: [0.042, 0.075, -0.271], joints: [1.186, 2.065, -0.457, 0.087], name: lowest_point_it_can_go_plus_hit_the_board_left_side, note: '', when: '2026-11-25 21:30:24'}
+- {gripper: [0.034, 0.075, -0.167], joints: [1.279, 1.259, 0.405, 0.225], name: second_lowest_point_it_can_go_for_the_joint_and_hit_the_arc, note: '', when: '2026-11-25 21:31:15'}
+- {gripper: [0.125, -0.227, -0.219], joints: [-1.111, 2.059, -1.043, -0.202], name: second_lowest_point_it_can_for_the_joint_and_hit_the_remain_arc, note: '', when: '2026-11-25 21:31:58'}
+- {gripper: [0.005, 0.003, 0.434], joints: [-0.376, -0.017, -1.792, 0.239], name: max_height_it_can_go, note: '', when: '2026-11-25 21:32:25'}
+- {gripper: [0.072, 0.032, -0.203], joints: [0.491, 2.057, 0.448, -1.486], name: point_where_it_will_hit_controller_board, note: any level for this, when: '2026-11-25 21:33:18'}
+- {gripper: [0.001, 0.167, -0.195], joints: [1.634, 1.578, -0.56, 0.753], name: point_where_it_will_hit_the_mic, note: '', when: '2026-11-25 21:34:13'}
+- {gripper: [0.003, 0.355, 0.126], joints: [1.595, 1.45, -2.098, 0.647], name: 2nd_joint_where_it_hit_the_mic_no_matter_what, note: '', when: '2026-11-25 21:35:05'}
+- {gripper: [0.007, 0.278, 0.011], joints: [1.589, 0.798, 0.416, -1.181], name: 3rd_joint_hit_the_mic_no_matter_what, note: '', when: '2026-11-25 21:35:45'}
+- {gripper: [0.097, -0.235, -0.012], joints: [-1.223, 1.069, 0.492, -1.658], name: 3rd_joint_hit_the_camera_no_matter_what, note: '', when: '2026-11-25 21:36:30'}
+- {gripper: [0.079, -0.003, 0.165], joints: [-0.043, -2.12, 1.19, 0.503], name: look, note: look, when: '2026-11-29 20:47:04'}
+- {gripper: [0.092, -0.004, 0.15], joints: [-0.052, -2.12, 1.299, 0.449], name: lookup, note: '', when: '2026-11-29 20:49:14'}
+- {gripper: [0.127, -0.002, 0.04], joints: [-0.014, -1.463, 1.529, 0.336], name: lookdown, note: lookdown, when: '2026-11-30 21:41:23'}
+- {gripper: [0.172, -0.012, 0.12], joints: [-0.075, 0.031, 1.382, -1.867], name: carry_pose, note: carry_pose, when: '2026-12-04 09:25:38'}
+- {gripper: [0.243, -0.028, 0.134], joints: [-0.12, 0.247, 0.746, -1.491], name: present_pose, note: present_pose, when: '2026-12-04 09:27:01'}

@@ -6,8 +6,8 @@ that uses the whitelisted macros). Uses: (1) an evaluation set for the LLM (`too
 a fine-tune (command -> gold), checked against the real validator by a test.
 
   python3 tools/gpsr/commands.py --n 200 --seed 1 --out /tmp/gpsr_eval.jsonl
-Templates are ours (inspired by the GPSR style: navigation, people, vision, and manipulation that this robot must refuse because it has no
-working arm); they are not the official generator's sentences.
+Templates are ours (inspired by the GPSR style: navigation, people, vision, picking and moving small objects with the arm,
+and requests it must refuse (hand-overs, doors, pouring)); they are not the official generator's sentences.
 
 expect keys (all given keys must hold): visit [places in order] | says | macro name | node id | detects label |
 any_node [ids] | laps N | refuse (says something and drives nowhere)
@@ -82,6 +82,24 @@ def templates(rng, P):
         lambda: ({}, [call('wait_for_doorbell')], {'node': 'DetectSound'}))
     add('people', ['welcome the guest at the door', 'receive the next guest'],
         lambda: ({}, [call('receive_guest')], {'macro': 'receive_guest'}))
+    add('people', ['do the receptionist task', 'run the receptionist round', 'be the receptionist for two guests'],
+        lambda: ({}, [call('hric_round')], {'macro': 'hric_round'}))
+    add('people', ['help me carry my bags', 'carry my bags and follow me until I say stop', 'help me carry'],
+        lambda: ({}, [call('help_me_carry')], {'macro': 'help_me_carry'}))
+    add('people', ['help whoever waves', 'find somebody who needs help and ask what they need', 'go and help the person who is waving'],
+        lambda: ({}, [call('assist_waving_person')], {'macro': 'assist_waving_person'}))
+    add('manipulate', ['clean the table in the {p}', 'clear the table in the {p}'],
+        lambda: (lambda p: ({'p': say(p)}, [call('clean_the_table_round', table_place=p)], {'macro': 'clean_the_table_round'}))(pl()))
+    add('manipulate', ['store the groceries from the {p}', 'please store the groceries from the {p}'],
+        lambda: (lambda p: ({'p': say(p)}, [call('store_groceries_round', table_place=p)], {'macro': 'store_groceries_round'}))(pl()))
+    add('manipulate', ['put the rubbish in the dustbin', 'throw the rubbish away', 'pick up the rubbish and bin it'],
+        lambda: ({}, [call('dispose_rubbish')], {'macro': 'dispose_rubbish'}))
+    add('manipulate', ['take this from my hand and put it away', 'take the object I hold out and put it away'],
+        lambda: ({}, [call('give_me_a_hand_round')], {'macro': 'give_me_a_hand_round'}))
+    add('people', ['bin rubbish and help whoever needs it', 'do the enhanced GPSR round'],
+        lambda: ({}, [call('egpsr_round')], {'macro': 'egpsr_round'}))
+    add('people', ['take the orders of the customers', 'run the restaurant task', 'serve the two customers'],
+        lambda: ({}, [call('restaurant_round')], {'macro': 'restaurant_round'}))
     add('people', ['find a free seat for the guest', 'show the guest a free chair'],
         lambda: ({}, [call('offer_seat')], {'node': 'FindFreeSeat'}))
     add('people', ['look around the room and tell me how many people are there', 'count the people around you'],
@@ -94,12 +112,20 @@ def templates(rng, P):
     add('vision', ['tell me what you see', 'describe what is around you'],
         lambda: ({}, [call('look_around'), call('report_object', label='person')],
                  {'says': True, 'any_node': ['DetectObject', 'DetectPerson', 'CountPeople', 'CountObjects']}))
-    refuse = [call('say', text='Sorry, I have no arm and cannot do that')]
-    add('refuse', ['bring me a {l}', 'fetch a {l}', 'get me a {l}'],
-        lambda: (lambda lb: ({'l': lb}, refuse, {'refuse': True}))(lab()))
-    add('refuse', ['pick up the {l}', 'grab the {l} from the {p}', 'put the {l} on the table', 'take the {l} to the {p}'],
-        lambda: (lambda lb, p: ({'l': lb, 'p': say(p)}, refuse, {'refuse': True}))(lab(), pl()))
-    add('refuse', ['open the door', 'open the cupboard', 'pour me a drink'], lambda: ({}, refuse, {'refuse': True}))
+    arm_places = ['table', 'shelf', 'bin']
+    add('manipulate', ['pick up the {l}', 'grab the {l}'],
+        lambda: (lambda lb: ({'l': lb}, [call('pick_object', label=lb)], {'macro': 'pick_object'}))(lab()))
+    add('manipulate', ['take the {l} from the {a} to the {b} and put it on the {s}'],
+        lambda: (lambda lb, ab, s: ({'l': lb, 'a': say(ab[0]), 'b': say(ab[1]), 's': s},
+                                    [call('move_object', label=lb, from_place=ab[0], to_place=ab[1], put_place=s)],
+                                    {'visit': list(ab), 'macro': 'move_object'}))(lab(), two(), rng.choice(arm_places)))
+    refuse = [call('say', text='Sorry, I cannot do that')]
+    add('manipulate', ['bring me a {l} from the {a}', 'take the {l} from the {a} and give it to me'],
+        lambda: (lambda lb, ab: ({'l': lb, 'a': say(ab[0])},
+                                 [call('move_object', label=lb, from_place=ab[0], to_place='start', put_place='table')],
+                                 {'visit': [ab[0], 'start'], 'macro': 'move_object'}))(lab(), two()))     # no hand-over: leaves it on the table at start
+    refuse = [call('say', text='Sorry, I cannot do that')]
+    add('refuse', ['open the door', 'open the cupboard', 'pour me a drink', 'throw this away'], lambda: ({}, refuse, {'refuse': True}))
     return T
 
 

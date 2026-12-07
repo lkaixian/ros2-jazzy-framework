@@ -103,3 +103,18 @@ def test_task_fsm_aborts_on_a_crashed_tree_even_with_budget():
 def test_recovery_specs():
     assert GO_HOME['steps'][0]['macro'] == 'return_home'
     assert 'Please help' in ask_human('FAILURE at DetectPerson')['steps'][0]['args']['text']
+
+
+def test_a_bumper_latch_only_halts_the_plan_after_the_grace_time():
+    m = ModeFsm(required=(), bump_grace=8.0)
+    m.on_task_state('running', 0.0)
+    m.on_stop_state('latched: bumper 1', 10.0)
+    assert m.tick(12.0) == [] and m.mode != 'safe_stop'      # the mux is backing off and will clear it
+    m.on_stop_state('armed', 13.0)
+    assert m.tick(14.0) == [] and m.mode != 'safe_stop'
+    m.on_stop_state('latched: bumper 1', 20.0)
+    assert m.tick(29.0)[0][0] == 'halt' and m.mode == 'safe_stop'      # still latched after 8 s: a human is needed
+    m2 = ModeFsm(required=(), bump_grace=8.0)
+    m2.on_task_state('running', 0.0)
+    m2.on_stop_state('latched: cliff 0', 10.0)
+    assert m2.tick(10.5)[0][0] == 'halt'      # a cliff is never waited for

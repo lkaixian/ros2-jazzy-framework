@@ -4,6 +4,8 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
 
 COMMON = {'image_topic': 'image_topic', 'show': 'show'}
+# the BLAS/OpenMP default is one spinning thread per core: three detectors took 5.3 + 0.9 + 0.9 cores while the GPU idled, and Nav2's loops fell to 5-14 Hz
+THREADS = {k: '2' for k in ('OMP_NUM_THREADS', 'MKL_NUM_THREADS', 'OPENBLAS_NUM_THREADS')}
 
 
 def _nodes(context):
@@ -13,7 +15,7 @@ def _nodes(context):
             ('enable_person', 'person_detection', 'person_detection_node', 'person_detection_node'),
             ('enable_face', 'face_recognition', 'face_recognition_node', 'face_recognition_node')]:
         if flag(context, flag_name):
-            out.append(make_node(context, pkg, exe, node, 'perception.yaml', COMMON))
+            out.append(make_node(context, pkg, exe, node, 'perception.yaml', COMMON, additional_env=THREADS))
             if flag_name == 'enable_face':
                 out.append(make_node(context, pkg, 'auto_register_node', 'auto_register_node', 'perception.yaml'))
     if flag(context, 'enable_depth_ranging'):
